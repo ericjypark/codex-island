@@ -7,25 +7,38 @@ enum AntigravityLogReader {
         let event: TokenEvent
     }
 
+    static func conversationRoots(home: URL = FileManager.default.homeDirectoryForCurrentUser) -> [URL] {
+        [
+            home.appendingPathComponent(".gemini/antigravity-cli/conversations", isDirectory: true),
+            home.appendingPathComponent(".gemini/antigravity/conversations", isDirectory: true),
+        ]
+    }
+
     static func scan(lookbackDays: Int? = 30, root: URL? = nil, now: Date = Date()) -> LocalCostScan {
-        let root = root ?? FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent(".gemini/antigravity-cli/conversations", isDirectory: true)
+        scan(lookbackDays: lookbackDays, roots: root.map { [$0] } ?? conversationRoots(), now: now)
+    }
+
+    static func scan(lookbackDays: Int? = 30, roots: [URL], now: Date = Date()) -> LocalCostScan {
         var result = LocalCostScan()
-        guard FileManager.default.fileExists(atPath: root.path) else { return result }
-        guard let files = try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil) else {
-            result.unreadableFiles = 1
-            return result
-        }
         let cutoff = lookbackDays.map { now.addingTimeInterval(-Double($0) * 86400) } ?? .distantPast
         var seen = Set<String>()
-        for file in files.filter({ $0.pathExtension == "db" }).sorted(by: { $0.path < $1.path }) {
-            do {
-                let records = try read(file)
-                result.skippedRecords += records.skipped
-                for record in records.records where record.event.timestamp >= cutoff && record.event.timestamp <= now {
-                    if seen.insert(record.id).inserted { result.events.append(record.event) }
-                }
-            } catch { result.unreadableFiles += 1 }
+        var visitedRoots = Set<String>()
+        for root in roots {
+            guard visitedRoots.insert(root.standardizedFileURL.path).inserted else { continue }
+            guard FileManager.default.fileExists(atPath: root.path) else { continue }
+            guard let files = try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil) else {
+                result.unreadableFiles += 1
+                continue
+            }
+            for file in files.filter({ $0.pathExtension == "db" }).sorted(by: { $0.path < $1.path }) {
+                do {
+                    let records = try read(file)
+                    result.skippedRecords += records.skipped
+                    for record in records.records where record.event.timestamp >= cutoff && record.event.timestamp <= now {
+                        if seen.insert(record.id).inserted { result.events.append(record.event) }
+                    }
+                } catch { result.unreadableFiles += 1 }
+            }
         }
         return result
     }
