@@ -162,8 +162,9 @@ Value, Trend, model breakdowns, and the activity grid use the same aggregation
 and views for every provider. Local history covers records on this Mac, across
 local CLI accounts; it is not an account-wide billing statement.
 
-Antigravity reads `~/.gemini/antigravity-cli/conversations/*.db` using read-only
-SQLite transactions, including committed WAL data while the CLI is running.
+Antigravity reads `~/.gemini/antigravity-cli/conversations/*.db` and
+`~/.gemini/antigravity/conversations/*.db` (desktop app) using read-only
+SQLite transactions, including committed WAL data while the CLI or desktop app is running.
 `gen_metadata` stores one protobuf `CortexStepGeneratorMetadata` per model call.
 The reader takes usage and response model from `chat_model`, and joins its
 `step_indices` to `steps.metadata.created_at`. Input and cache buckets are

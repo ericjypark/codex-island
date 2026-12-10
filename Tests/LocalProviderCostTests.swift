@@ -29,7 +29,7 @@ struct LocalProviderCostTests {
         let chat = bytes(4, usage) + bytes(19, Data(model.utf8))
         return bytes(1, chat) + bytes(2, Data([1, 2]))
     }
-    static func createDB(_ path: URL, date: Date) {
+    static func createDB(_ path: URL, date: Date, id: String = "call-1") {
         var db: OpaquePointer?
         expect(sqlite3_open(path.path, &db) == SQLITE_OK, "create isolated fixture")
         defer { sqlite3_close(db) }
@@ -39,7 +39,7 @@ struct LocalProviderCostTests {
         CREATE TABLE steps(idx INTEGER, metadata BLOB);
         CREATE TABLE gen_metadata(idx INTEGER, data BLOB);
         INSERT INTO steps VALUES(1, X'\(hex(metadata))'),(2, X'\(hex(metadata))');
-        INSERT INTO gen_metadata VALUES(0, X'\(hex(generation()))');
+        INSERT INTO gen_metadata VALUES(0, X'\(hex(generation(id: id)))');
         """
         expect(sqlite3_exec(db, sql, nil, nil, nil) == SQLITE_OK, "write metadata fixture")
     }
@@ -93,5 +93,24 @@ struct LocalProviderCostTests {
                 inputTokens: event.inputTokens, outputTokens: event.outputTokens, cacheCreationTokens: 0, cacheReadTokens: event.cacheReadTokens)
             expect(abs(Pricing.cost(for: later) - 0.0036) < 0.0000001, "Gemini introductory rate ends at documented boundary")
         }
+        let fakeHome = dir.appendingPathComponent("home", isDirectory: true)
+        let defaultRoots = AntigravityLogReader.conversationRoots(home: fakeHome)
+        expect(defaultRoots.map(\.path) == [
+            fakeHome.appendingPathComponent(".gemini/antigravity-cli/conversations").path,
+            fakeHome.appendingPathComponent(".gemini/antigravity/conversations").path,
+        ], "Antigravity default roots include both CLI and desktop app directories")
+        let cliRoot = defaultRoots[0]
+        let desktopRoot = defaultRoots[1]
+        try FileManager.default.createDirectory(at: desktopRoot, withIntermediateDirectories: true)
+        createDB(desktopRoot.appendingPathComponent("desktop.db"), date: now.addingTimeInterval(-1800), id: "desktop-call")
+        let desktopOnly = AntigravityLogReader.scan(lookbackDays: 10, roots: defaultRoots, now: now)
+        expect(desktopOnly.events.count == 1 && desktopOnly.unreadableFiles == 0,
+               "missing CLI directory does not block desktop app records")
+        try FileManager.default.createDirectory(at: cliRoot, withIntermediateDirectories: true)
+        createDB(cliRoot.appendingPathComponent("cli.db"), date: now.addingTimeInterval(-3600), id: "cli-call")
+        createDB(desktopRoot.appendingPathComponent("dup.db"), date: now.addingTimeInterval(-3600), id: "cli-call")
+        let combined = AntigravityLogReader.scan(lookbackDays: 10, roots: defaultRoots + [desktopRoot], now: now)
+        expect(combined.events.count == 2 && combined.unreadableFiles == 0,
+               "CLI and desktop directories merge and deduplicate shared calls across roots")
     }
 }
