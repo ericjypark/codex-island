@@ -198,6 +198,24 @@ Grok's CLI billing response and Antigravity's quota protocol can change.
 Fixture tests cover parsing and selection; validating authentication requires a
 signed-in CLI. Authenticated requests use HTTPS and do not follow redirects.
 
+## Local usage in T3 Code
+
+CodexIsland checks these additional directories on the normal local refresh.
+Each `*` represents one profile under `~/.t3/userdata/providers`. An absolute
+`T3CODE_HOME` in the app environment replaces `~/.t3`.
+
+- `antigravity/*/antigravity-acp/conversations/*.db`
+- `codex/*/shadow/sessions/` (the same rollout format as `$CODEX_HOME/sessions`)
+
+The readers resolve symlinks before scanning. A Codex rollout copied under the
+same filename keeps its timestamp and per-file occurrence number. Antigravity
+uses message IDs when available, then trajectory ID and generation index.
+If both identifiers are missing, the reader uses the database filename,
+generation index, timestamp and model. Existing CLI records retain their
+older filename-based keys as aliases.
+These directories supply local history only. Discovery does not read T3
+settings, credentials, or the T3 server database. Quota accounts stay unchanged.
+
 ## Provider colors
 
 Provider identity colors live in `Sources/Theme/Colors.swift` and are routed

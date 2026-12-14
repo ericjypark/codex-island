@@ -5,34 +5,47 @@ enum AntigravityLogReader {
     struct Record {
         let id: String
         let event: TokenEvent
+        let legacyID: String?
     }
 
     static func scan(lookbackDays: Int? = 30, root: URL? = nil, now: Date = Date()) -> LocalCostScan {
-        let root = root ?? FileManager.default.homeDirectoryForCurrentUser
+        if let root { return scan(lookbackDays: lookbackDays, roots: [root], now: now) }
+        let cli = FileManager.default.homeDirectoryForCurrentUser
             .appendingPathComponent(".gemini/antigravity-cli/conversations", isDirectory: true)
+        return scan(lookbackDays: lookbackDays, roots: T3LogRoots().antigravity(including: cli), now: now)
+    }
+
+    static func scan(lookbackDays: Int?, roots: [URL], now: Date) -> LocalCostScan {
         var result = LocalCostScan()
-        guard FileManager.default.fileExists(atPath: root.path) else { return result }
-        guard let files = try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil) else {
-            result.unreadableFiles = 1
-            return result
-        }
         let cutoff = lookbackDays.map { now.addingTimeInterval(-Double($0) * 86400) } ?? .distantPast
         var seen = Set<String>()
-        for file in files.filter({ $0.pathExtension == "db" }).sorted(by: { $0.path < $1.path }) {
-            do {
-                let records = try read(file)
-                result.skippedRecords += records.skipped
-                for record in records.records where record.event.timestamp >= cutoff && record.event.timestamp <= now {
-                    if seen.insert(record.id).inserted { result.events.append(record.event) }
-                }
-            } catch { result.unreadableFiles += 1 }
+        for (offset, root) in roots.enumerated() {
+            guard FileManager.default.fileExists(atPath: root.path) else { continue }
+            guard let files = try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil) else {
+                result.unreadableFiles += 1
+                continue
+            }
+            for file in files.filter({ $0.pathExtension == "db" }).sorted(by: { $0.path < $1.path }) {
+                do {
+                    let records = try read(file)
+                    result.skippedRecords += records.skipped
+                    for record in records.records where record.event.timestamp >= cutoff && record.event.timestamp <= now {
+                        guard seen.insert(record.id).inserted else { continue }
+                        var event = record.event
+                        // Only the original CLI directory could have saved filename-based identities.
+                        if offset == 0, let legacyID = record.legacyID { event.recordAliases = [legacyID] }
+                        result.events.append(event)
+                    }
+                } catch { result.unreadableFiles += 1 }
+            }
         }
         return result
     }
 
     // One gen_metadata row is one model call. A call can produce several steps;
     // summing steps or transcript/chunk copies would count the same call repeatedly.
-    static func record(generation: Data, stepDates: [Int: Date], fallbackID: String) -> Record? {
+    static func record(generation: Data, stepDates: [Int: Date], fallbackID: String,
+                       trajectoryID: String? = nil, index: Int = 0) -> Record? {
         guard let gen = ProtobufFields(generation), let chat = gen.message(1),
               let usage = chat.message(4), let indices = gen.integers(2),
               let date = indices.compactMap({ stepDates[$0] }).min() else { return nil }
@@ -46,17 +59,54 @@ enum AntigravityLogReader {
         let rawModel = chat.string(19) ?? chat.string(22) ?? chat.string(21)
         let model = rawModel.flatMap { $0.isEmpty ? nil : $0 } ?? "antigravity-model-\(chat.integer(3) ?? 0)"
         let messageID = usage.string(12) ?? usage.string(7) ?? usage.string(11)
-        let id = messageID.flatMap { $0.isEmpty ? nil : $0 } ?? fallbackID
+        let stableID = messageID.flatMap { $0.isEmpty ? nil : $0 }
+        // A trajectory survives a renamed copy. Older schemas may only have step timestamps.
+        let fallback = trajectoryID.map { "trajectory:\($0):\(index)" }
+            ?? "local:\(fallbackID):\(date.timeIntervalSince1970.bitPattern):\(model)"
+        let id = stableID ?? fallback
         return Record(id: id, event: TokenEvent(provider: .antigravity, timestamp: date,
             model: model, inputTokens: input, outputTokens: output,
-            cacheCreationTokens: cacheWrite, cacheReadTokens: cacheRead, recordID: id))
+            cacheCreationTokens: cacheWrite, cacheReadTokens: cacheRead, recordID: id),
+            legacyID: stableID == nil ? fallbackID : nil)
     }
 
     private enum ReadError: Error { case database }
 
     private static func read(_ file: URL) throws -> (records: [Record], skipped: Int) {
+        do {
+            return try read(file, immutable: false)
+        } catch {
+            // agy stores conversations in WAL mode. Once agy closes a database it removes
+            // the -wal and -shm files, and a read-only connection cannot recreate the -shm
+            // file, so the open fails. With no WAL data left, the main file is the whole
+            // database and an immutable open reads it without writing anything. If the WAL
+            // still holds data, the main file may be older, so keep the failure.
+            guard !hasPendingWAL(file) else { throw error }
+            return try read(file, immutable: true)
+        }
+    }
+
+    private static func hasPendingWAL(_ file: URL) -> Bool {
+        let wal = file.path + "-wal"
+        guard FileManager.default.fileExists(atPath: wal) else { return false }
+        let size = (try? FileManager.default.attributesOfItem(atPath: wal)[.size] as? NSNumber)?.intValue
+        return size != 0
+    }
+
+    private static func read(_ file: URL, immutable: Bool) throws -> (records: [Record], skipped: Int) {
         var pointer: OpaquePointer?
-        let status = sqlite3_open_v2(file.path, &pointer, SQLITE_OPEN_READONLY | SQLITE_OPEN_NOMUTEX, nil)
+        var path = file.path
+        var flags = SQLITE_OPEN_READONLY | SQLITE_OPEN_NOMUTEX
+        if immutable {
+            var components = URLComponents()
+            components.scheme = "file"
+            components.path = file.path
+            components.queryItems = [URLQueryItem(name: "immutable", value: "1")]
+            guard let uri = components.string else { throw ReadError.database }
+            path = uri
+            flags |= SQLITE_OPEN_URI
+        }
+        let status = sqlite3_open_v2(path, &pointer, flags, nil)
         guard status == SQLITE_OK, let db = pointer else {
             if let pointer { sqlite3_close(pointer) }
             throw ReadError.database
@@ -71,17 +121,29 @@ enum AntigravityLogReader {
                 dates[index] = date
             }
         }
+        let trajectory = trajectoryID(db)
         var records: [Record] = []
         var skipped = 0
         try rows(db, sql: "SELECT idx, data FROM gen_metadata") { index, data in
             if let record = record(generation: data, stepDates: dates,
-                                   fallbackID: "\(file.deletingPathExtension().lastPathComponent):\(index)") {
+                                   fallbackID: "\(file.deletingPathExtension().lastPathComponent):\(index)",
+                                   trajectoryID: trajectory, index: index) {
                 records.append(record)
             } else if ProtobufFields(data)?.message(1) != nil {
                 skipped += 1
             }
         }
         return (records, skipped)
+    }
+
+    private static func trajectoryID(_ db: OpaquePointer) -> String? {
+        var statement: OpaquePointer?
+        guard sqlite3_prepare_v2(db, "SELECT trajectory_id FROM trajectory_meta LIMIT 1", -1, &statement, nil) == SQLITE_OK,
+              let statement else { return nil }
+        defer { sqlite3_finalize(statement) }
+        guard sqlite3_step(statement) == SQLITE_ROW, let text = sqlite3_column_text(statement, 0) else { return nil }
+        let id = String(cString: text)
+        return id.isEmpty ? nil : id
     }
 
     private static func rows(_ db: OpaquePointer, sql: String, consume: (Int, Data) -> Void) throws {

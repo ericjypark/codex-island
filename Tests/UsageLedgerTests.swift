@@ -205,6 +205,28 @@ struct UsageLedgerTests {
         expect(retainedCodex.events.count == 2 && total(retainedCodex.events) == 260,
                "Codex event identity survives truncated source logs")
 
+        let t3 = root.appendingPathComponent("custom-t3")
+        let profiles = t3.appendingPathComponent("userdata/providers/codex")
+        let linked = profiles.appendingPathComponent("one/shadow/sessions")
+        let separate = profiles.appendingPathComponent("two/shadow/sessions")
+        try FileManager.default.createDirectory(at: linked.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try FileManager.default.createSymbolicLink(at: linked, withDestinationURL: codexRoot)
+        try FileManager.default.createDirectory(at: separate, withIntermediateDirectories: true)
+        try FileManager.default.copyItem(at: codexFile, to: separate.appendingPathComponent(codexFile.lastPathComponent))
+        let extra = separate.appendingPathComponent("rollout-other.jsonl")
+        try Data([context, codexFirst, codexFirst].joined(separator: "\n").utf8).write(to: extra)
+        let roots = T3LogRoots(home: root, environment: ["T3CODE_HOME": t3.path]).codex(including: codexRoot)
+        expect(roots.count == 2, "Codex shadow symlink resolves to the original session directory")
+        let multi = CodexLogReader.scan(lookbackDays: nil, roots: roots)
+        expect(multi.count == 3 && total(multi) == 380, "copied rollouts count once and same-time occurrences survive")
+        let withT3 = codexLedger.retain(multi, source: .codex, now: now)
+        expect(withT3.saveError == nil && withT3.events.count == 4 && total(withT3.events) == 500,
+               "T3 adds only new Codex calls to retained history")
+        try FileManager.default.removeItem(at: codexRoot)
+        let shadowOnly = codexLedger.retain(CodexLogReader.scan(lookbackDays: nil, roots: roots), source: .codex, now: now)
+        expect(shadowOnly.events.count == 4 && total(shadowOnly.events) == 500,
+               "Codex history remains stable when only the shadow copy survives")
+
         let start = Date(timeIntervalSince1970: 1_767_884_400)
         let historicalDay = HistoricalUsageDay(provider: .claude, sourceIdentity: "verified-old-cache-day",
                                                intervalStart: start, intervalEnd: start.addingTimeInterval(86400),

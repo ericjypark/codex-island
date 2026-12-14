@@ -10,9 +10,11 @@ it when an original log disappears.
 
 The existing local refresh reads all currently available records from Claude
 Code, locally mirrored Claude Cowork sessions, Codex, OpenCode, Grok, and
-Antigravity. Parser caches still avoid re-reading unchanged Claude and Codex
-files. Capture runs at launch and on the existing refresh schedule; it does
-not add network requests or change quota polling intervals.
+Antigravity. The Antigravity and Codex readers include
+[T3 Code profiles](PROVIDERS.md#local-usage-in-t3-code) during both scheduled
+scans and all-time card refreshes. Parser caches still avoid re-reading unchanged
+Claude and Codex files. Capture runs at launch and on the existing refresh
+schedule without adding network requests or changing quota polling intervals.
 
 Each call keeps its provider, model, timestamp, disjoint input/output/cache
 counts, and a hashed identity. Calls with stable provider IDs update the same

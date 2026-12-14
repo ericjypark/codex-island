@@ -6,10 +6,18 @@ tag was cut.
 
 ## [Unreleased]
 
+### Added
+
+- Korean UI. Choose 한국어 in Settings → General → Language, or leave it on
+  Auto to follow a Korean macOS language setting.
+
 ### Fixed
 
 - Open the Settings window on the display the island is on instead of the
   main display.
+- Change pages with a mouse's horizontal wheel (such as a thumb wheel), not
+  only with a trackpad swipe or Shift+wheel. One flick moves one page, and
+  Shift+wheel now also moves one page per flick instead of one per tick.
 
 ## [0.4.2] - 2026-10-18
 
