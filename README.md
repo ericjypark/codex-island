@@ -331,6 +331,9 @@ Native app behavior:
   in `CLAUDE_CONFIG_DIR`), Codex session logs from `~/.codex/sessions/`, and
   OpenCode data from `~/.local/share/opencode/`. Aggregation happens entirely
   on-device — no log content is uploaded or shared anywhere.
+- Local usage also includes [T3 Code profiles](docs/PROVIDERS.md#local-usage-in-t3-code)
+  for Antigravity and Codex. CodexIsland reads the session directories directly
+  and skips links to directories it already scans.
 - Default Claude history discovery also includes locally mirrored Cowork
   session logs in `~/Library/Application Support/Claude/local-agent-mode-sessions/`.
   Captured usage is retained in
