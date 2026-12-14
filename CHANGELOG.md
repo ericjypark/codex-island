@@ -8,6 +8,8 @@ tag was cut.
 
 ### Added
 
+- Click the style chip in the panel footer to cycle chart styles on Usage and
+  cost modes on Cost. The chip's tooltip names the next style.
 - Korean UI. Choose 한국어 in Settings → General → Language, or leave it on
   Auto to follow a Korean macOS language setting.
 

@@ -46,6 +46,10 @@
 "Claude session expired" = "Claude 세션 만료됨";
 "Click to refresh now" = "클릭하여 지금 새로 고침";
 "click to cycle" = "클릭하여 전환";
+"click chip to cycle" = "칩을 클릭하여 전환";
+"Next: %@" = "다음: %@";
+"Click to expand." = "클릭하여 펼치기.";
+"Hover to peek usage. Click to expand." = "마우스를 올려 사용량 미리보기. 클릭하여 펼치기.";
 "Codex" = "Codex";
 "CodexIsland panel" = "CodexIsland 패널";
 "Compact" = "컴팩트";
@@ -119,7 +123,6 @@
 "Target display" = "대상 디스플레이";
 "Target Display" = "대상 디스플레이";
 "Tint the island and pulse the peek pill when 5-hour usage nears your limit." = "5시간 사용량이 한도에 가까워지면 아일랜드 색을 바꾸고 미리보기 표시를 깜빡입니다.";
-"Tip: Command-click to cycle visualization" = "팁: Command-클릭으로 시각화 전환";
 "Today" = "오늘";
 "Token counting" = "토큰 집계";
 "Tokens" = "토큰";
@@ -137,7 +140,6 @@
 "You" = "나";
 "Your AI usage limits, living in your notch." = "노치에서 바로 보는 AI 사용 한도.";
 "Your language change will take effect after CodexIsland restarts." = "변경한 언어는 CodexIsland를 재시작한 후 적용됩니다.";
-"⌘-click to cycle" = "⌘-클릭하여 전환";
 "⌘1 — pull real provider data" = "⌘1 — 실제 제공업체 데이터 가져오기";
 "%@ (hidden)" = "%@ (숨김)";
 "%@: %d percent of 5-hour window remaining" = "%@: 5시간 한도 %d%% 남음";
@@ -150,9 +152,6 @@
 "%@: %d percent of weekly window used" = "%@: 주간 한도 %d%% 사용";
 "%@: %d percent of weekly window used, %@" = "%@: 주간 한도 %d%% 사용, %@";
 "%@: no data for weekly window" = "%@: 주간 한도 데이터 없음";
-"Click to expand. Command-click to cycle visualization." = "클릭하여 펼치기. Command-클릭으로 시각화 전환.";
-"Command-click to cycle visualization." = "Command-클릭으로 시각화 전환.";
-"Hover to peek usage. Click to expand. Command-click to cycle visualization." = "마우스를 올려 사용량 미리보기. 클릭하여 펼치기. Command-클릭으로 시각화 전환.";
 "Hover to show reset expiration details" = "마우스를 올리면 초기화 만료일을 볼 수 있습니다";
 "How often to refresh." = "새로 고침 주기를 정합니다.";
 "Percentages" = "백분율";
