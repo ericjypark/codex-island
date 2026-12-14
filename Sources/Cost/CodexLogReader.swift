@@ -14,20 +14,34 @@ import Foundation
 /// rollout file has changed, so the steady-state refresh skips re-parsing.
 enum CodexLogReader {
     static func scan(lookbackDays: Int? = 30, root: URL? = nil) -> [TokenEvent] {
+        let roots = root.map { [$0] } ?? T3LogRoots().codex(including: sessionsRoot())
+        return scan(lookbackDays: lookbackDays, roots: roots, useCache: root == nil)
+    }
+
+    static func scan(lookbackDays: Int?, roots: [URL], useCache: Bool = false) -> [TokenEvent] {
         let cutoff = lookbackDays.map { Date().addingTimeInterval(-Double($0) * 86400) } ?? .distantPast
         var out: [TokenEvent] = []
+        var seen = Set<String>()
+        var currentFile: URL?
         var occurrences: [String: Int] = [:]
 
         LogParseCache.walk(
-            roots: [root ?? sessionsRoot()],
+            roots: roots,
             cutoff: cutoff,
             cacheFilename: "codex-parse-cache.v1.json",
             cacheVersion: cacheVersion,
-            useCache: root == nil,
+            useCache: useCache,
             fileFilter: { $0.lastPathComponent.hasPrefix("rollout-") },
             parse: parseFile(at:),
             emit: { (ev: CachedEvent, file: URL) in
                 guard ev.timestamp >= cutoff else { return }
+                // An ordinal is local to one rollout. A copied file must repeat the same IDs.
+                if currentFile != file {
+                    currentFile = file
+                    occurrences.removeAll(keepingCapacity: true)
+                }
+                let id = LogParseCache.recordID(file: file, timestamp: ev.timestamp, occurrences: &occurrences)
+                guard seen.insert(id).inserted else { return }
                 out.append(TokenEvent(
                     provider: .codex,
                     timestamp: ev.timestamp,
@@ -36,7 +50,7 @@ enum CodexLogReader {
                     outputTokens: ev.outputTokens,
                     cacheCreationTokens: 0,
                     cacheReadTokens: ev.cacheReadTokens,
-                    recordID: LogParseCache.recordID(file: file, timestamp: ev.timestamp, occurrences: &occurrences)
+                    recordID: id
                 ))
             }
         )

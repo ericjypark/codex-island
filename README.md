@@ -195,7 +195,8 @@ the first peek. Opening Settings also triggers a fresh fetch.
 - Hover the notch to peek at the current 5-hour usage.
 - Click the island to expand the full panel.
 - Swipe horizontally on the panel (or use the indicator dots) to move between
-  **Usage**, **Cost**, and **Overview**.
+  **Usage**, **Cost**, and **Overview**. A mouse's horizontal wheel, or
+  Shift+wheel, does the same.
 - Move away to collapse it.
 - Click the style chip in the footer to cycle chart styles on the active screen
   (Usage cycles Rails/Ring/Grid/History/Stepped; Cost cycles
@@ -332,6 +333,9 @@ Native app behavior:
   in `CLAUDE_CONFIG_DIR`), Codex session logs from `~/.codex/sessions/`, and
   OpenCode data from `~/.local/share/opencode/`. Aggregation happens entirely
   on-device — no log content is uploaded or shared anywhere.
+- Local usage also includes [T3 Code profiles](docs/PROVIDERS.md#local-usage-in-t3-code)
+  for Antigravity and Codex. CodexIsland reads the session directories directly
+  and skips links to directories it already scans.
 - Default Claude history discovery also includes locally mirrored Cowork
   session logs in `~/Library/Application Support/Claude/local-agent-mode-sessions/`.
   Captured usage is retained in
