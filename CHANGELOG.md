@@ -6,7 +6,12 @@ tag was cut.
 
 ## [Unreleased]
 
+## [0.4.4] - 2026-12-14
+
 ### Added
+
+- Include T3 Code sessions in Antigravity and Codex token totals, estimated
+  costs, activity history, and usage cards. Shared session folders count once.
 
 - Click the style chip in the panel footer to cycle chart styles on Usage and
   cost modes on Cost. The chip's tooltip names the next style.
@@ -15,6 +20,10 @@ tag was cut.
 
 ### Fixed
 
+- Count closed Antigravity CLI conversations when SQLite has removed its
+  temporary files.
+- Use the macOS system proxy for Antigravity session renewal when the CLI
+  has no HTTPS proxy configured.
 - Open the Settings window on the display the island is on instead of the
   main display.
 - Change pages with a mouse's horizontal wheel (such as a thumb wheel), not
