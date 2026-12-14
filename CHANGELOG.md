@@ -6,6 +6,11 @@ tag was cut.
 
 ## [Unreleased]
 
+### Added
+
+- Korean UI. Choose 한국어 in Settings → General → Language, or leave it on
+  Auto to follow a Korean macOS language setting.
+
 ### Fixed
 
 - Change pages with a mouse's horizontal wheel (such as a thumb wheel), not

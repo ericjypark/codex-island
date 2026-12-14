@@ -205,6 +205,7 @@ swiftc \
   Sources/Cost/TokenEvent.swift \
   Sources/Cost/LocalCostScan.swift \
   Sources/Cost/ProtobufFields.swift \
+  Sources/Cost/T3LogRoots.swift Sources/Cost/UsageLedger.swift \
   Sources/Cost/AntigravityLogReader.swift \
   Sources/Cost/GrokLogReader.swift \
   Sources/Cost/LogParseCache.swift \
