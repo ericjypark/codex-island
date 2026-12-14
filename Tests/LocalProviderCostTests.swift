@@ -29,7 +29,8 @@ struct LocalProviderCostTests {
         let chat = bytes(4, usage) + bytes(19, Data(model.utf8))
         return bytes(1, chat) + bytes(2, Data([1, 2]))
     }
-    static func createDB(_ path: URL, date: Date, journalMode: String? = nil, ) {
+    static func createDB(_ path: URL, date: Date, journalMode: String? = nil,
+                         id: String = "call-1", trajectory: String? = nil) {
         var db: OpaquePointer?
         expect(sqlite3_open(path.path, &db) == SQLITE_OK, "create isolated fixture")
         defer { sqlite3_close(db) }
@@ -38,11 +39,15 @@ struct LocalProviderCostTests {
         if let journalMode {
             expect(sqlite3_exec(db, "PRAGMA journal_mode=\(journalMode)", nil, nil, nil) == SQLITE_OK, "set fixture journal mode")
         }
+        if let trajectory {
+            let meta = "CREATE TABLE trajectory_meta(trajectory_id TEXT); INSERT INTO trajectory_meta VALUES('\(trajectory)');"
+            expect(sqlite3_exec(db, meta, nil, nil, nil) == SQLITE_OK, "write trajectory fixture")
+        }
         let sql = """
         CREATE TABLE steps(idx INTEGER, metadata BLOB);
         CREATE TABLE gen_metadata(idx INTEGER, data BLOB);
         INSERT INTO steps VALUES(1, X'\(hex(metadata))'),(2, X'\(hex(metadata))');
-        INSERT INTO gen_metadata VALUES(0, X'\(hex(generation()))');
+        INSERT INTO gen_metadata VALUES(0, X'\(hex(generation(id: id)))');
         """
         expect(sqlite3_exec(db, sql, nil, nil, nil) == SQLITE_OK, "write metadata fixture")
     }
@@ -68,6 +73,67 @@ struct LocalProviderCostTests {
             && (try? FileManager.default.copyItem(atPath: writer.path + "-wal", toPath: path.path + "-wal")) != nil,
                "copy an open WAL database without its -shm file")
     }
+    static func testT3(home: URL, now: Date) throws {
+        let fm = FileManager.default
+        let cli = home.appendingPathComponent(".gemini/antigravity-cli/conversations")
+        let profiles = home.appendingPathComponent(".t3/userdata/providers/antigravity")
+        let first = profiles.appendingPathComponent("one/antigravity-acp/conversations")
+        let second = profiles.appendingPathComponent("two/antigravity-acp/conversations")
+        let discovery = T3LogRoots(home: home, environment: [:])
+        func scan() -> LocalCostScan {
+            AntigravityLogReader.scan(lookbackDays: nil, roots: discovery.antigravity(including: cli), now: now)
+        }
+        try fm.createDirectory(at: first, withIntermediateDirectories: true)
+        let date = now.addingTimeInterval(-60)
+        let original = first.appendingPathComponent("shared.db")
+        createDB(original, date: date, id: "", trajectory: "first")
+        expect(scan().events.count == 1, "T3-only history works without the CLI folder")
+        for dir in [cli, second] { try fm.createDirectory(at: dir, withIntermediateDirectories: true) }
+        createDB(cli.appendingPathComponent("shared.db"), date: date, id: "", trajectory: "cli")
+        createDB(second.appendingPathComponent("shared.db"), date: date, id: "", trajectory: "second")
+        try fm.copyItem(at: original, to: second.appendingPathComponent("renamed.db"))
+        createDB(cli.appendingPathComponent("known.db"), date: date)
+        createDB(first.appendingPathComponent("copy.db"), date: date)
+        let cliOnly = AntigravityLogReader.scan(lookbackDays: nil, root: cli, now: now)
+        expect(cliOnly.events.count == 2, "explicit root stays isolated")
+        let merged = scan()
+        expect(merged.events.count == 4 && merged.notice == nil,
+               "distinct trajectories survive identical filenames, row indices and times while copies count once")
+        let ledgerURL = home.appendingPathComponent("test.sqlite3")
+        let legacy = cliOnly.events.map { event in
+            var old = event
+            old.recordID = event.recordAliases.first ?? event.recordID
+            old.recordAliases = []
+            return old
+        }
+        let ledger = UsageLedger(url: ledgerURL)
+        let saved = ledger.retain(legacy, source: .antigravity, now: now)
+        expect(saved.saveError == nil && legacy.contains { $0.recordID == "shared:0" }, "seed original CLI ledger")
+        let combined = ledger.retain(merged.events, source: .antigravity, now: now)
+        expect(combined.saveError == nil && combined.events.count == 4,
+               "multi-root capture preserves CLI identities without merging unrelated T3 calls")
+        try fm.removeItem(at: first)
+        try fm.removeItem(at: cli)
+        try Data("broken".utf8).write(to: second.appendingPathComponent("invalid.db"))
+        let remaining = scan()
+        expect(remaining.events.count == 2 && remaining.unreadableFiles == 1, "one unreadable DB preserves other profiles")
+        let reopened = UsageLedger(url: ledgerURL).retain(remaining.events, source: .antigravity, now: now)
+        let summary = CostSummary.summarize(events: reopened.events, now: now)
+        expect(reopened.saveError == nil && reopened.events.count == 4 && summary.today.tokens == 4 * 5200,
+               "a surviving renamed copy does not inflate saved history after relaunch")
+
+        let older = home.appendingPathComponent("older")
+        let other = home.appendingPathComponent("other")
+        for dir in [older, other] { try fm.createDirectory(at: dir, withIntermediateDirectories: true) }
+        let source = older.appendingPathComponent("a.db")
+        createDB(source, date: date, id: "")
+        createDB(older.appendingPathComponent("b.db"), date: date, id: "")
+        createDB(other.appendingPathComponent("a.db"), date: date.addingTimeInterval(-1), id: "")
+        try fm.copyItem(at: older.appendingPathComponent("b.db"), to: other.appendingPathComponent("b.db"))
+        let olderScan = AntigravityLogReader.scan(lookbackDays: nil, roots: [older, other], now: now)
+        expect(olderScan.events.count == 3, "older databases distinguish files and timestamps without recounting copies")
+    }
+
     static func main() throws {
         let now = ISO8601DateFormatter().date(from: "2026-09-08T18:00:00Z") ?? Date()
         let record = AntigravityLogReader.record(generation: generation(), stepDates: [1: now, 2: now], fallbackID: "fallback")
@@ -122,6 +188,7 @@ struct LocalProviderCostTests {
         try Data("not sqlite".utf8).write(to: dir.appendingPathComponent("broken.db"))
         let partial = AntigravityLogReader.scan(lookbackDays: 10, root: dir, now: now)
         expect(partial.events.count == 1 && partial.unreadableFiles == 1, "unreadable database keeps readable records with warning")
+        try testT3(home: dir.appendingPathComponent("home"), now: now)
         let grok = Data("""
         {"timestamp":"2026-09-08T17:00:00Z","_meta":{"promptId":"prompt-1","modelUsage":{"grok-test":{"inputTokens":5000,"outputTokens":200,"cacheReadTokens":4000,"cacheCreationTokens":0}}}}
         """.utf8)
