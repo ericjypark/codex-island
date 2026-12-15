@@ -87,8 +87,9 @@ for authentication details and data limitations.
 - **Click-through outside the island.** The window ignores mouse events outside
   the visible silhouette so the menu bar and apps underneath still work.
 - **Five chart styles.** Rails, Ring, Grid, History, and Stepped. Pick the
-  default in Settings or Command-click the expanded panel to cycle. History
-  uses real readings recorded by CodexIsland during successful refreshes.
+  default in Settings or click the style chip in the panel footer to cycle.
+  History uses real readings recorded by CodexIsland during successful
+  refreshes.
 - **On-demand refresh.** Click `synced Xs ago` in the panel header to refetch
   immediately; the next scheduled poll re-arms from there.
 - **Cobalt glow + Low Power Mode.** A soft glow around the island signals an
@@ -194,9 +195,10 @@ the first peek. Opening Settings also triggers a fresh fetch.
 - Hover the notch to peek at the current 5-hour usage.
 - Click the island to expand the full panel.
 - Swipe horizontally on the panel (or use the indicator dots) to move between
-  **Usage**, **Cost**, and **Overview**.
+  **Usage**, **Cost**, and **Overview**. A mouse's horizontal wheel, or
+  Shift+wheel, does the same.
 - Move away to collapse it.
-- Command-click the expanded panel to cycle chart styles on the active screen
+- Click the style chip in the footer to cycle chart styles on the active screen
   (Usage cycles Rails/Ring/Grid/History/Stepped; Cost cycles
   USD/VALUE/TOKENS/TREND; Overview has one calendar view).
 - Click `synced Xs ago` in the panel header to refetch immediately.
@@ -334,6 +336,9 @@ Native app behavior:
   in `CLAUDE_CONFIG_DIR`), Codex session logs from `~/.codex/sessions/`, and
   OpenCode data from `~/.local/share/opencode/`. Aggregation happens entirely
   on-device — no log content is uploaded or shared anywhere.
+- Local usage also includes [T3 Code profiles](docs/PROVIDERS.md#local-usage-in-t3-code)
+  for Antigravity and Codex. CodexIsland reads the session directories directly
+  and skips links to directories it already scans.
 - Default Claude history discovery also includes locally mirrored Cowork
   session logs in `~/Library/Application Support/Claude/local-agent-mode-sessions/`.
   Captured usage is retained in
