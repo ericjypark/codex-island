@@ -58,21 +58,41 @@ enum AntigravityConnection {
         return usage
     }
 
-    // agy owns token refresh and writes. Match its exact Keychain item, never the desktop app's storage.
-    private static func readCLICredential() throws -> Data {
+    // agy owns token refresh and writes. Match its exact credential store, never the desktop app's storage.
+    static var defaultTokenFile: URL {
+        FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent(".gemini/antigravity-cli/antigravity-oauth-token")
+    }
+
+    static func readCLICredential(
+        tokenFile: URL = defaultTokenFile,
+        readKeychain: () -> Data? = readLegacyKeychainCredential
+    ) throws -> Data {
+        // agy 1.5+ writes the Antigravity OAuth token to ~/.gemini/antigravity-cli/antigravity-oauth-token
+        // instead of the legacy gemini/antigravity Keychain item.
+        if let data = try? Data(contentsOf: tokenFile), !data.isEmpty {
+            return data
+        }
+        if let data = readKeychain(), !data.isEmpty {
+            return data
+        }
+        throw ProviderConnectionError.signIn
+    }
+
+    private static func readLegacyKeychainCredential() -> Data? {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/security")
         process.arguments = ["find-generic-password", "-s", "gemini", "-a", "antigravity", "-w"]
         let pipe = Pipe()
         process.standardOutput = pipe
         process.standardError = FileHandle.nullDevice
-        try process.run()
+        guard (try? process.run()) != nil else { return nil }
         let timeout = DispatchWorkItem { if process.isRunning { process.terminate() } }
         DispatchQueue.global().asyncAfter(deadline: .now() + 3, execute: timeout)
         let data = pipe.fileHandleForReading.readDataToEndOfFile()
         process.waitUntilExit()
         timeout.cancel()
-        guard process.terminationStatus == 0, !data.isEmpty else { throw ProviderConnectionError.signIn }
+        guard process.terminationStatus == 0, !data.isEmpty else { return nil }
         return data
     }
 

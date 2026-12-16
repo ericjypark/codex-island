@@ -75,9 +75,10 @@ not need to be running. Settings opens `agy` in Terminal when installed, or the
 official CLI installation page when missing. After signing in, choose Refresh
 connection.
 
-The adapter reads the CLI's macOS Keychain entry (`gemini` / `antigravity`) without
-writing it. On expiry or HTTP 401, the app runs `agy models` once,
-then rereads the Keychain and retries. The CLI owns token refresh and persistence.
+The adapter reads the CLI's OAuth token file (`~/.gemini/antigravity-cli/antigravity-oauth-token`,
+used by `agy` 1.5+) and falls back to the legacy macOS Keychain entry (`gemini` / `antigravity`)
+without writing either. On expiry or HTTP 401, the app runs `agy models` once,
+then rereads the CLI credential store and retries. The CLI owns token refresh and persistence.
 These model-list commands run without a prompt, with closed stdin and a 25-second
 timeout; they do not start an agent turn. Failed renewal is reported as a connection
 error, and HTTP 403 is not treated as proof of logout. It resolves the signed-in account's project via

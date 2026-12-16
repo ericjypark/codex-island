@@ -49,6 +49,35 @@ struct AntigravityCLIConnectionTests {
             }
             fatalError("Missing project must not issue an unscoped quota request")
         } catch ProviderConnectionError.invalidResponse { print("PASS missing project cannot become a false login error") }
+
+        let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+        let tokenFile = tempDir.appendingPathComponent("antigravity-oauth-token")
+        let legacyCredential = Data(#"{"token":{"access_token":"legacy-keychain","expiry":"2099-01-01T00:00:00Z"},"auth_method":"consumer"}"#.utf8)
+
+        let fromKeychain = try AntigravityConnection.readCLICredential(tokenFile: tokenFile) { legacyCredential }
+        precondition(fromKeychain == legacyCredential, "Missing token file must fall back to legacy Keychain")
+        print("PASS missing token file falls back to legacy Keychain")
+
+        try Data().write(to: tokenFile)
+        let fromKeychainOnEmpty = try AntigravityConnection.readCLICredential(tokenFile: tokenFile) { legacyCredential }
+        precondition(fromKeychainOnEmpty == legacyCredential, "Empty token file must fall back to legacy Keychain")
+        print("PASS empty token file falls back to legacy Keychain")
+
+        try credential.write(to: tokenFile)
+        var keychainQueried = false
+        let fromFile = try AntigravityConnection.readCLICredential(tokenFile: tokenFile) {
+            keychainQueried = true
+            return legacyCredential
+        }
+        precondition(fromFile == credential && !keychainQueried, "Non-empty token file must take precedence over Keychain")
+        print("PASS agy 1.5+ token file takes precedence over legacy Keychain")
+
+        do {
+            _ = try AntigravityConnection.readCLICredential(tokenFile: tempDir.appendingPathComponent("missing")) { nil }
+            fatalError("Missing file and Keychain must require sign-in")
+        } catch ProviderConnectionError.signIn { print("PASS missing token file and Keychain reports sign-in") }
     }
     private struct ProjectRequest: Decodable { let project: String }
 
