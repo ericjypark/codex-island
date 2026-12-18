@@ -7,10 +7,9 @@ struct CompactQuotaGauge: View {
     let progress: CGFloat
     let height: CGFloat
 
-    static let expandedWidth: CGFloat = 76
+    private let expandedWidth: CGFloat = 76
 
     var body: some View {
-        let expandedWidth = Self.expandedWidth
         let fraction = min(1, max(0, usage.displayedFraction(mode: mode)))
         let amount = min(1, max(0, progress))
         let shape = UnrollingQuotaShape(progress: progress)

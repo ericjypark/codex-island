@@ -44,7 +44,7 @@ struct IslandRootView: View {
                             }
                         }
                 } else {
-                    Color.clear.frame(height: model.size.height)
+                    Color.clear.frame(height: model.notch.height)
                 }
             }
             .frame(width: model.size.width)
@@ -82,26 +82,36 @@ struct IslandRootView: View {
                     }
                 }
                 .overlay(alignment: .topLeading) {
-                    if model.state != .expanded, visibility.right != nil {
+                    if model.state != .expanded {
                         ProviderMark(provider: visibility.left)
                             .padding(.leading, logoEdgePadding)
                             .padding(.top, max(0, (model.notch.height - 20) / 2))
                     }
                 }
                 .overlay(alignment: .topTrailing) {
-                    if model.state != .expanded, let right = visibility.right {
-                        ProviderMark(provider: right)
-                            .padding(.trailing, logoEdgePadding)
-                            .padding(.top, max(0, (model.notch.height - 20) / 2))
+                    if model.state != .expanded {
+                        if let right = visibility.right {
+                            ProviderMark(provider: right)
+                                .padding(.trailing, logoEdgePadding)
+                                .padding(.top, max(0, (model.notch.height - 20) / 2))
+                        } else {
+                            PeekPillOverlay(provider: visibility.left, isLeft: false,
+                                topPadding: 0, pillsVisible: true,
+                                contents: .gauge, edgePadding: logoEdgePadding, slotWidth: 20,
+                                availableHeight: model.notch.height,
+                                gaugeProgress: model.state == .peek ? 1 : 0)
+                        }
                     }
                 }
                 .overlay(alignment: .topLeading) {
-                    if model.state != .expanded, visibility.right != nil {
+                    if model.state != .expanded {
                         PeekPillOverlay(provider: visibility.left, isLeft: true,
-                            topPadding: 0, pillsVisible: true, contents: .stacked,
+                            topPadding: 0, pillsVisible: true,
+                            contents: visibility.right == nil ? .reset : .stacked,
                             edgePadding: 9,
                             slotWidth: model.state == .peek ? model.pillSlotWidth - 14 : 0,
                             availableHeight: model.notch.height,
+                            showsResetCaption: model.notch.height >= 32,
                             revealProgress: model.state == .peek ? 1 : 0)
                     }
                 }
@@ -112,12 +122,6 @@ struct IslandRootView: View {
                             slotWidth: model.state == .peek ? model.pillSlotWidth - 14 : 0,
                             availableHeight: model.notch.height,
                             revealProgress: model.state == .peek ? 1 : 0)
-                    }
-                }
-                .overlay(alignment: .top) {
-                    if model.state != .expanded, visibility.right == nil {
-                        singleProviderRow
-                            .padding(.top, model.collapsedContentTopPadding)
                     }
                 }
                 .contentShape(IslandShape())
@@ -342,24 +346,6 @@ struct IslandRootView: View {
         case .peek:     return L10n.tr("Click to expand.")
         case .expanded: return L10n.tr("Swipe to change pages.")
         }
-    }
-
-    private var singleProviderRow: some View {
-        let peeking = model.state == .peek
-        let slotWidth: CGFloat = peeking ? CompactQuotaGauge.expandedWidth : 20
-        let height = model.notch.height
-        return HStack(spacing: 8) {
-            PeekPillOverlay(provider: visibility.left, isLeft: true,
-                topPadding: 0, pillsVisible: true, contents: .reset,
-                edgePadding: 0, slotWidth: slotWidth, availableHeight: height,
-                showsResetCaption: height >= 32, revealProgress: peeking ? 1 : 0)
-            ProviderMark(provider: visibility.left)
-            PeekPillOverlay(provider: visibility.left, isLeft: false,
-                topPadding: 0, pillsVisible: true, contents: .gauge,
-                edgePadding: 0, slotWidth: slotWidth, availableHeight: height,
-                gaugeProgress: peeking ? 1 : 0)
-        }
-        .frame(height: height)
     }
 
     /// Logo's distance from the silhouette's leading/trailing edge. In
