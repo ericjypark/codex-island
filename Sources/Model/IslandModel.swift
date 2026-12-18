@@ -35,6 +35,12 @@ final class IslandModel: ObservableObject {
 
     // Mirrors measured content for hit testing; it does not constrain expanded layout.
     private var expandedHeight: CGFloat = 0
+    private var singleProvider: Bool
+
+    // A physical notch has no pixels for the centered provider row.
+    var collapsedContentTopPadding: CGFloat {
+        notch.hasNotch && singleProvider ? notch.height : 0
+    }
 
     /// Detection-pure notch from `NotchInfo.detect`. Kept separate from
     /// `notch` (which has the user's spacing override applied) so
@@ -47,8 +53,20 @@ final class IslandModel: ObservableObject {
     init(notch: NotchInfo) {
         self.rawNotch = notch
         self.notch = Self.applyOverride(to: notch, width: IslandSpacingStore.shared.width)
+        let visibility = ProviderVisibilityStore.shared
+        self.singleProvider = visibility.right == nil
         recomputeSize()
         subscribeToSpacingStore()
+        visibility.$selected
+            .map { $0.count == 1 }
+            .removeDuplicates()
+            .dropFirst()
+            .sink { [weak self] singleProvider in
+                guard let self else { return }
+                self.singleProvider = singleProvider
+                if self.state != .expanded { self.recomputeSize() }
+            }
+            .store(in: &subs)
     }
 
     func setState(_ new: State) {
@@ -136,12 +154,12 @@ final class IslandModel: ObservableObject {
         case .compact:
             size = CGSize(
                 width: notch.width + tabWidth * 2,
-                height: notch.height
+                height: notch.height + collapsedContentTopPadding
             )
         case .peek:
             size = CGSize(
                 width: notch.width + tabWidth * 2 + pillSlotWidth * 2,
-                height: notch.height
+                height: notch.height + collapsedContentTopPadding
             )
         case .expanded:
             size = CGSize(
