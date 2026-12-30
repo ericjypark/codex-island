@@ -6,6 +6,11 @@ tag was cut.
 
 ## [Unreleased]
 
+### Fixed
+
+- Open the island when the click is on the very top row of the screen. It used to
+  go through to whatever is behind the island.
+
 ## [0.4.4] - 2026-12-14
 
 ### Added

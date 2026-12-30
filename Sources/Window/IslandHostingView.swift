@@ -32,15 +32,8 @@ final class IslandHostingView: NSHostingView<IslandRootView> {
     }
 
     override func hitTest(_ point: NSPoint) -> NSView? {
-        let b = bounds
-        let size = islandModel.size
-        let rect = NSRect(
-            x: b.midX - size.width / 2,
-            y: b.maxY - size.height,
-            width: size.width,
-            height: size.height
-        )
-        return rect.contains(point) ? super.hitTest(point) : nil
+        let inside = IslandHitArea.contains(point, island: islandModel.size, window: bounds.size)
+        return inside ? super.hitTest(point) : nil
     }
 
     /// Default macOS behavior on a non-key window: the first click is
