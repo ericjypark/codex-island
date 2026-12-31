@@ -120,14 +120,7 @@ final class IslandWindowController {
         let win = window.frame
         let local = NSPoint(x: cursor.x - win.minX, y: cursor.y - win.minY)
 
-        let size = model.size
-        let rect = NSRect(
-            x: win.width / 2 - size.width / 2,
-            y: win.height - size.height,
-            width: size.width,
-            height: size.height
-        )
-        let inside = rect.contains(local)
+        let inside = IslandHitArea.contains(local, island: model.size, window: win.size)
         if window.ignoresMouseEvents == inside {
             window.ignoresMouseEvents = !inside
         }
