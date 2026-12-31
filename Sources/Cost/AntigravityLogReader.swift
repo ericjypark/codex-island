@@ -8,18 +8,33 @@ enum AntigravityLogReader {
         let legacyID: String?
     }
 
-    static func scan(lookbackDays: Int? = 30, root: URL? = nil, now: Date = Date()) -> LocalCostScan {
-        if let root { return scan(lookbackDays: lookbackDays, roots: [root], now: now) }
-        let cli = FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent(".gemini/antigravity-cli/conversations", isDirectory: true)
-        return scan(lookbackDays: lookbackDays, roots: T3LogRoots().antigravity(including: cli), now: now)
+    static func conversationRoots(
+        home: URL = FileManager.default.homeDirectoryForCurrentUser,
+        environment: [String: String] = ProcessInfo.processInfo.environment
+    ) -> [URL] {
+        let cli = home.appendingPathComponent(".gemini/antigravity-cli/conversations", isDirectory: true)
+        let desktop = home.appendingPathComponent(".gemini/antigravity/conversations", isDirectory: true)
+        var seen = Set<String>()
+        let candidates = T3LogRoots(home: home, environment: environment).antigravity(including: cli) + [desktop]
+        return candidates.compactMap { url in
+            let root = url.resolvingSymlinksInPath().standardizedFileURL
+            return seen.insert(root.path).inserted ? root : nil
+        }
     }
 
-    static func scan(lookbackDays: Int?, roots: [URL], now: Date) -> LocalCostScan {
+    static func scan(lookbackDays: Int? = 30, root: URL? = nil, now: Date = Date()) -> LocalCostScan {
+        if let root { return scan(lookbackDays: lookbackDays, roots: [root], now: now) }
+        return scan(lookbackDays: lookbackDays, roots: conversationRoots(), now: now)
+    }
+
+    static func scan(lookbackDays: Int? = 30, roots: [URL], now: Date = Date()) -> LocalCostScan {
         var result = LocalCostScan()
         let cutoff = lookbackDays.map { now.addingTimeInterval(-Double($0) * 86400) } ?? .distantPast
         var seen = Set<String>()
+        var visitedRoots = Set<String>()
         for (offset, root) in roots.enumerated() {
+            let canonicalRoot = root.resolvingSymlinksInPath().standardizedFileURL.path
+            guard visitedRoots.insert(canonicalRoot).inserted else { continue }
             guard FileManager.default.fileExists(atPath: root.path) else { continue }
             guard let files = try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil) else {
                 result.unreadableFiles += 1

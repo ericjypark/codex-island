@@ -212,5 +212,56 @@ struct LocalProviderCostTests {
                 inputTokens: event.inputTokens, outputTokens: event.outputTokens, cacheCreationTokens: 0, cacheReadTokens: event.cacheReadTokens)
             expect(abs(Pricing.cost(for: later) - 0.0036) < 0.0000001, "Gemini introductory rate ends at documented boundary")
         }
+        let desktopHome = dir.appendingPathComponent("desktop-home", isDirectory: true)
+        let defaultRoots = AntigravityLogReader.conversationRoots(home: desktopHome, environment: [:])
+        expect(defaultRoots.map(\.path) == [
+            desktopHome.appendingPathComponent(".gemini/antigravity-cli/conversations").resolvingSymlinksInPath().standardizedFileURL.path,
+            desktopHome.appendingPathComponent(".gemini/antigravity/conversations").resolvingSymlinksInPath().standardizedFileURL.path,
+        ], "Antigravity default roots include both CLI and desktop app directories")
+        let cliRoot = defaultRoots[0]
+        let desktopRoot = defaultRoots[1]
+        try FileManager.default.createDirectory(at: desktopRoot, withIntermediateDirectories: true)
+        let desktopDate = now.addingTimeInterval(-1800)
+        let desktopShared = desktopRoot.appendingPathComponent("shared.db")
+        createDB(desktopShared, date: desktopDate, id: "", trajectory: "desktop-traj")
+        let desktopOnly = AntigravityLogReader.scan(lookbackDays: 10, roots: defaultRoots, now: now)
+        expect(desktopOnly.events.count == 1 && desktopOnly.unreadableFiles == 0,
+               "missing CLI directory does not block desktop app records")
+        try FileManager.default.createDirectory(at: cliRoot, withIntermediateDirectories: true)
+        createDB(cliRoot.appendingPathComponent("shared.db"), date: desktopDate, id: "", trajectory: "cli-traj")
+        createDB(cliRoot.appendingPathComponent("cli.db"), date: now.addingTimeInterval(-3600), id: "cli-call")
+        createDB(desktopRoot.appendingPathComponent("desktop-call.db"), date: now.addingTimeInterval(-1200), id: "desktop-call")
+        createDB(desktopRoot.appendingPathComponent("dup.db"), date: now.addingTimeInterval(-3600), id: "cli-call")
+        try FileManager.default.copyItem(at: desktopShared, to: cliRoot.appendingPathComponent("desktop-copy.db"))
+        let cliOnly = AntigravityLogReader.scan(lookbackDays: 10, root: cliRoot, now: now)
+        let combined = AntigravityLogReader.scan(lookbackDays: 10, roots: defaultRoots + [desktopRoot], now: now)
+        expect(combined.events.count == 4 && combined.unreadableFiles == 0,
+               "CLI and desktop records without message IDs stay distinct across shared filenames while true copies count once")
+        let desktopLedgerURL = desktopHome.appendingPathComponent("desktop-ledger.sqlite3")
+        let legacyCLI = cliOnly.events.filter { $0.recordID != "trajectory:desktop-traj:0" }.map { event in
+            var old = event
+            old.recordID = event.recordAliases.first ?? event.recordID
+            old.recordAliases = []
+            return old
+        }
+        let desktopLedger = UsageLedger(url: desktopLedgerURL)
+        let seeded = desktopLedger.retain(legacyCLI, source: .antigravity, now: now)
+        expect(seeded.saveError == nil && legacyCLI.contains { $0.recordID == "shared:0" },
+               "seed legacy CLI ledger entry with filename:index ID")
+        let persisted = desktopLedger.retain(combined.events, source: .antigravity, now: now)
+        expect(persisted.saveError == nil && persisted.events.count == 4,
+               "ledger distinguishes CLI and desktop calls sharing filename and row index without recounting copies")
+        let olderNoTrajCLI = desktopHome.appendingPathComponent("older-cli", isDirectory: true)
+        let olderNoTrajDesktop = desktopHome.appendingPathComponent("older-desktop", isDirectory: true)
+        try FileManager.default.createDirectory(at: olderNoTrajCLI, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: olderNoTrajDesktop, withIntermediateDirectories: true)
+        createDB(olderNoTrajCLI.appendingPathComponent("shared.db"), date: desktopDate, id: "")
+        createDB(olderNoTrajDesktop.appendingPathComponent("shared.db"), date: desktopDate.addingTimeInterval(-60), id: "")
+        createDB(olderNoTrajCLI.appendingPathComponent("copied.db"), date: desktopDate.addingTimeInterval(-120), id: "")
+        try FileManager.default.copyItem(at: olderNoTrajCLI.appendingPathComponent("copied.db"),
+                                         to: olderNoTrajDesktop.appendingPathComponent("copied.db"))
+        let olderScan = AntigravityLogReader.scan(lookbackDays: 10, roots: [olderNoTrajCLI, olderNoTrajDesktop], now: now)
+        expect(olderScan.events.count == 3 && olderScan.unreadableFiles == 0,
+               "older CLI and desktop DBs without trajectory IDs distinguish shared filenames by timestamp while deduplicating copies")
     }
 }
