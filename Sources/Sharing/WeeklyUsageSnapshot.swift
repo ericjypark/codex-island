@@ -136,6 +136,10 @@ struct WeeklyUsageSnapshot {
         var id: Date { date }
         var total: Int { tokens.values.reduce(0, +) }
         var totalDollars: Double { dollars.values.reduce(0, +) }
+        var leadingProvider: IslandProvider? {
+            guard let most = tokens.values.max(), most > 0 else { return nil }
+            return IslandProvider.allCases.first { tokens[$0] == most }
+        }
 
         func value(for provider: IslandProvider, metric: WeeklyCardMetric) -> Double {
             metric == .apiValue ? dollars[provider] ?? 0 : Double(tokens[provider] ?? 0)
@@ -274,6 +278,14 @@ struct WeeklyUsageSnapshot {
             total += day.value(for: provider, metric: metric)
             return total
         }
+    }
+
+    var showsContributions: Bool { period == .lastYear }
+
+    func contributionCell(at dayIndex: Int) -> (column: Int, row: Int) {
+        let weekday = calendar.component(.weekday, from: interval.start)
+        let slot = (weekday - calendar.firstWeekday + 7) % 7 + dayIndex
+        return (slot / 7, slot % 7)
     }
 
     var chartLabelDayIndices: [Int] {

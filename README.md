@@ -58,7 +58,7 @@ for authentication details and data limitations.
   **Last year**, or **All time**. Last 7 days is the default. The 7-day and 30-day ranges include
   today plus the previous 6 or 29 days. Last 3 months is a rolling calendar
   window ending today. This year runs through today, Last year is the full
-  previous calendar year, and All time reads the oldest
+  previous calendar year with a daily contribution chart, and All time reads the oldest
   available local usage records on demand. Choose a feed / square / story format and optional
   signature, then share the image and caption
   through the macOS share menu. Use **Actual size** for a closer look and the

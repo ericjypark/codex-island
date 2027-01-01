@@ -10,7 +10,8 @@ struct WeeklyUsageCard: View {
 
     private var tier: WeeklyCardTier { snapshot.tier(for: metric, quote: quote) }
     private var theme: WeeklyCardTheme { tier.theme }
-    private var compact: Bool { format == .square }
+    private var compact: Bool { format == .square || (format == .feed && snapshot.showsContributions) }
+    private var showsFlow: Bool { format != .square || !snapshot.showsContributions }
     private var tokens: (value: String, unit: String) {
         WeeklyUsageSnapshot.compactTokens(snapshot.totalTokens)
     }
@@ -32,7 +33,14 @@ struct WeeklyUsageCard: View {
             heading
                 .padding(.top, compact ? 12 : 26)
 
-            WeeklyValueFlow(snapshot: snapshot, theme: theme, metric: metric)
+            VStack(spacing: 8) {
+                if showsFlow {
+                    WeeklyValueFlow(snapshot: snapshot, theme: theme, metric: metric)
+                }
+                if snapshot.showsContributions {
+                    WeeklyContributionChart(snapshot: snapshot, theme: theme)
+                }
+            }
                 .frame(maxHeight: .infinity)
                 .padding(.top, compact ? 14 : 28)
                 .padding(.bottom, compact ? 14 : 24)
@@ -263,9 +271,11 @@ private struct WeeklyValueFlow: View {
     }
 
     private func draw(in context: inout GraphicsContext, size: CGSize) {
-        let baseline = max(16, size.height - 24)
+        // The contribution chart below supplies the month axis and spans the full width.
+        let sharesAxis = snapshot.showsContributions
+        let baseline = max(16, size.height - (sharesAxis ? 1 : 24))
+        let inset: CGFloat = sharesAxis ? 4 : 12
         let height = max(1, baseline - 12)
-        let inset: CGFloat = 12
         let width = max(1, size.width - inset * 2)
         let total = metric == .apiValue ? snapshot.totalDollars : Double(snapshot.totalTokens)
         let maximum = max(total, 0.000001)
@@ -298,7 +308,7 @@ private struct WeeklyValueFlow: View {
         let ridge = points(boundary)
         if total > 0 {
             context.stroke(curve(ridge), with: .color(theme.foreground.opacity(0.85)), lineWidth: 1.5)
-            let markerIndices = Set(snapshot.chartLabelDayIndices.map { $0 + 1 })
+            let markerIndices = sharesAxis ? [] : Set(snapshot.chartLabelDayIndices.map { $0 + 1 })
             for (index, point) in zip(indices, ridge) where markerIndices.contains(index) {
                 context.fill(Path(ellipseIn: CGRect(x: point.x - 2, y: point.y - 2, width: 4, height: 4)),
                              with: .color(theme.foreground))
@@ -312,7 +322,7 @@ private struct WeeklyValueFlow: View {
         axis.move(to: CGPoint(x: inset, y: baseline))
         axis.addLine(to: CGPoint(x: size.width - inset, y: baseline))
         context.stroke(axis, with: .color(theme.rule), lineWidth: 0.5)
-        for index in snapshot.chartLabelDayIndices {
+        for index in sharesAxis ? [] : snapshot.chartLabelDayIndices {
             let label = Text(snapshot.chartLabel(for: snapshot.days[index]))
                 .font(.system(size: 10, weight: .medium, design: .monospaced))
                 .foregroundColor(theme.secondary)
@@ -334,6 +344,55 @@ private struct WeeklyValueFlow: View {
             let middle = (start.x + end.x) / 2
             path.addCurve(to: end, control1: CGPoint(x: middle, y: start.y),
                           control2: CGPoint(x: middle, y: end.y))
+        }
+    }
+}
+
+private struct WeeklyContributionChart: View {
+    let snapshot: WeeklyUsageSnapshot
+    let theme: WeeklyCardTheme
+    private let rail: CGFloat = 17
+    private let gap: CGFloat = 1.8
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 7) {
+            Canvas { context, size in draw(in: &context, size: size) }
+                .frame(height: 79)
+            HStack(spacing: 3) {
+                Text("Daily tokens")
+                Spacer()
+                Text("Less").padding(.trailing, 2)
+                ForEach([0.07, 0.26, 0.42, 0.62, 0.98], id: \.self) { opacity in
+                    RoundedRectangle(cornerRadius: 1.5)
+                        .fill(theme.foreground.opacity(opacity))
+                        .frame(width: 7, height: 7)
+                }
+                Text("More").padding(.leading, 2)
+            }
+            .font(.system(size: 10, weight: .medium))
+            .foregroundStyle(theme.secondary)
+        }
+        .accessibilityHidden(true)
+    }
+
+    private func draw(in context: inout GraphicsContext, size: CGSize) {
+        // Unpriced days would vanish if this followed API value, so it always shows tokens.
+        let scale = TokenIntensityScale(values: snapshot.days.map(\.total))
+        let columns = snapshot.contributionCell(at: snapshot.days.count - 1).column + 1
+        let pitch = min((size.width + gap) / CGFloat(columns), (size.height - rail + gap) / 7)
+        for (index, day) in snapshot.days.enumerated() {
+            let cell = snapshot.contributionCell(at: index)
+            let origin = CGPoint(x: CGFloat(cell.column) * pitch, y: rail + CGFloat(cell.row) * pitch)
+            let fill = day.leadingProvider.map { theme.color(for: $0).opacity(max(0.24, scale.opacity(for: day.total))) }
+                ?? theme.foreground.opacity(0.07)
+            context.fill(Path(roundedRect: CGRect(origin: origin, size: CGSize(width: pitch - gap, height: pitch - gap)),
+                              cornerRadius: 1.5), with: .color(fill))
+            if snapshot.calendar.component(.day, from: day.date) == 1 {
+                let label = Text(snapshot.dateText(day.date, format: "MMM").uppercased())
+                    .font(.system(size: 10, weight: .medium, design: .monospaced))
+                    .foregroundColor(theme.secondary)
+                context.draw(label, at: CGPoint(x: origin.x, y: 0), anchor: .topLeading)
+            }
         }
     }
 }

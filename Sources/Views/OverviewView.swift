@@ -545,7 +545,7 @@ private struct ContributionCell: View {
     }()
 }
 
-private struct TokenIntensityScale {
+struct TokenIntensityScale {
     private let values: [Int]
 
     init(values: [Int]) {

@@ -430,6 +430,26 @@ struct WeeklyUsageSnapshotTests {
                "last year earns yearly milestone headlines")
         let leap = WeeklyUsageSnapshot.make(buckets: [:], period: .lastYear, now: date("2025-06-01 12:00"), calendar: calendar)
         expect(leap.days.count == 366, "a leap year keeps all 366 days")
+
+        expect(card.showsContributions && !WeeklyUsageSnapshot.make(buckets: [:], now: newYear, calendar: calendar).showsContributions,
+               "only the full-year card has a contribution chart")
+        expect(card.contributionCell(at: 0) == (0, 4) && card.contributionCell(at: 3) == (1, 0)
+            && card.contributionCell(at: 364) == (52, 4),
+               "2026 starts on a Thursday and spans 53 Sunday-first weeks")
+        var mondayFirst = calendar
+        mondayFirst.firstWeekday = 2
+        let mondayCard = WeeklyUsageSnapshot.make(buckets: [:], period: .lastYear, now: newYear, calendar: mondayFirst)
+        expect(mondayCard.contributionCell(at: 0) == (0, 3) && mondayCard.contributionCell(at: 4) == (1, 0),
+               "contribution rows follow the calendar's first weekday")
+        let widest = WeeklyUsageSnapshot.make(buckets: [:], period: .lastYear, now: date("2029-01-01 12:00"), calendar: calendar)
+        expect(widest.contributionCell(at: 365) == (53, 0), "a leap year starting on Saturday needs 54 weeks")
+        let shared = WeeklyUsageSnapshot.make(buckets: [
+            .claude: [bucket("2026-03-01 00:00", 10), bucket("2026-03-02 00:00", 30)],
+            .codex: [bucket("2026-03-01 00:00", 20), bucket("2026-03-02 00:00", 30)]
+        ], period: .lastYear, now: newYear, calendar: calendar)
+        expect(shared.days[59].leadingProvider == .codex && shared.days[60].leadingProvider == .claude,
+               "a day takes its busiest provider's color, with a stable choice on ties")
+        expect(shared.days[0].leadingProvider == nil, "a day without usage has no provider color")
     }
 
     static func testRecapGate(calendar: Calendar, date: (String) -> Date) {

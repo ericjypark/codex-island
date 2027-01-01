@@ -10,7 +10,8 @@ tag was cut.
 
 - A usage card for all of 2026. It opens once if you update in January and have
   2026 usage on this Mac, and stays available as **Last year** in the card's
-  Period menu.
+  Period menu. A contribution chart shows each day's tokens in the color of
+  the provider you used most that day.
 
 ## [0.4.4] - 2026-12-14
 
