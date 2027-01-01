@@ -463,7 +463,7 @@ struct WeeklyUsageSnapshotTests {
         guard let defaults = UserDefaults(suiteName: suite) else { fatalError("Could not create test preferences") }
         defer { defaults.removePersistentDomain(forName: suite) }
         let gate = WeeklyCardLaunchGate(defaults: defaults)
-        func recapYear(_ now: String) -> Int? { gate.recapYear(now: date(now), calendar: calendar) }
+        func recapYear(_ now: String) -> Int? { gate.recapYear(now: date(now), timeZone: calendar.timeZone) }
         expect(recapYear("2026-12-31 23:59") == nil, "a year is not recapped before it ends")
         expect(recapYear("2027-01-01 00:00") == 2026 && recapYear("2027-01-31 23:59") == 2026,
                "updates throughout January offer last year's card")

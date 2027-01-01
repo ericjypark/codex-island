@@ -81,7 +81,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 Task { @MainActor in
                     self?.weeklyCardLaunchObservation = nil
                     guard launchGate.isPending(version: version) else { return }
-                    if let recapYear = launchGate.recapYear(now: Date(), calendar: .current) {
+                    if let recapYear = launchGate.recapYear(now: Date(), timeZone: .current) {
                         let recap = WeeklyUsageSnapshot.make(
                             buckets: await WeeklyCardHistoryStore.shared.load(), period: .lastYear)
                         // The user may have opened the card while history was loading.
