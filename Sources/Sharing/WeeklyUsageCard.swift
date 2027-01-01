@@ -1,12 +1,38 @@
 import SwiftUI
 import AppKit
 
+struct WeeklyCardReveal {
+    static let done = Self(progress: 1)
+    let progress: Double
+
+    var header: Double { phase(0, 0.10) }
+    var charts: Double { phase(0.04, 0.16) }
+    // Both charts and the headline number share this, so the year plays out in step.
+    var sweep: Double { phase(0.10, 0.76) }
+    var seal: Double { phase(0.76, 0.84) }
+    var detail: Double { phase(0.78, 0.88) }
+    var providers: Double { phase(0.83, 0.93) }
+    var footer: Double { phase(0.90, 1) }
+
+    private func phase(_ start: Double, _ end: Double) -> Double {
+        let position = min(max((progress - start) / (end - start), 0), 1)
+        return position * position * (3 - 2 * position)
+    }
+}
+
+private extension View {
+    func revealed(_ amount: Double) -> some View {
+        opacity(amount).offset(y: (1 - amount) * 8)
+    }
+}
+
 struct WeeklyUsageCard: View {
     let snapshot: WeeklyUsageSnapshot
     let format: WeeklyCardFormat
     var signature = ""
     var metric: WeeklyCardMetric = .apiValue
     var quote: CurrencyQuote = .usd
+    var reveal = WeeklyCardReveal.done
 
     private var tier: WeeklyCardTier { snapshot.tier(for: metric, quote: quote) }
     private var theme: WeeklyCardTheme { tier.theme }
@@ -25,7 +51,8 @@ struct WeeklyUsageCard: View {
         }
     }
     private var tokens: (value: String, unit: String) {
-        WeeklyUsageSnapshot.compactTokens(snapshot.totalTokens)
+        WeeklyUsageSnapshot.compactTokens(reveal.sweep < 1
+            ? Int(snapshot.cumulativeTotal(through: reveal.sweep, metric: .tokens)) : snapshot.totalTokens)
     }
 
     var body: some View {
@@ -41,23 +68,26 @@ struct WeeklyUsageCard: View {
             }
             .font(.system(size: 12, weight: .medium))
             .foregroundStyle(theme.secondary)
+            .revealed(reveal.header)
 
             heading
                 .padding(.top, spacing.heading)
 
             VStack(spacing: 8) {
                 if showsFlow {
-                    WeeklyValueFlow(snapshot: snapshot, theme: theme, metric: metric)
+                    WeeklyValueFlow(snapshot: snapshot, theme: theme, metric: metric, sweep: reveal.sweep)
                 }
                 if snapshot.showsContributions {
-                    WeeklyContributionChart(snapshot: snapshot, theme: theme)
+                    WeeklyContributionChart(snapshot: snapshot, theme: theme, sweep: reveal.sweep)
                 }
             }
+                .opacity(reveal.charts)
                 .frame(maxHeight: .infinity)
                 .padding(.top, spacing.chartTop)
                 .padding(.bottom, spacing.chartBottom)
 
             providerLegend
+                .revealed(reveal.providers)
             if metric == .apiValue && !snapshot.showsContributions {
                 Text(quote.currency == .usd ? "API-rate estimate, not a bill."
                      : "Converted from USD · API-rate estimate, not a bill.")
@@ -67,6 +97,7 @@ struct WeeklyUsageCard: View {
             }
 
             footer
+                .revealed(reveal.footer)
                 .padding(.top, spacing.footer)
         }
         .padding(.horizontal, 36)
@@ -89,13 +120,17 @@ struct WeeklyUsageCard: View {
                     .minimumScaleFactor(0.7)
                     .fixedSize(horizontal: false, vertical: snapshot.showsContributions)
                     .frame(maxWidth: .infinity, alignment: .leading)
+                    .revealed(reveal.header)
                 if metric == .apiValue, let milestone = snapshot.valueMilestone(for: quote) {
                     WeeklyMilestoneSeal(label: milestone.label(in: quote.currency, locale: quote.locale), theme: theme, compact: compact)
+                        .scaleEffect(1.35 - 0.35 * reveal.seal)
+                        .opacity(reveal.seal)
                 }
             }
 
             if metric == .apiValue {
                 moneyHeadline
+                    .opacity(reveal.charts)
                     .frame(height: compact ? 82 : 126, alignment: .leading)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.top, compact ? 2 : 8)
@@ -119,6 +154,7 @@ struct WeeklyUsageCard: View {
                 .lineLimit(1)
                 .minimumScaleFactor(0.5)
                 .padding(.vertical, compact ? 0 : 2)
+                .opacity(reveal.charts)
             }
 
             HStack(spacing: 0) {
@@ -129,12 +165,14 @@ struct WeeklyUsageCard: View {
                 Spacer()
             }
             .font(.system(size: 13, weight: .medium))
+            .revealed(reveal.detail)
             .padding(.top, spacing.detail)
         }
     }
 
     private var moneyHeadline: some View {
-        var amount = quote.attributed(usd: snapshot.totalDollars)
+        var amount = quote.attributed(usd: reveal.sweep < 1
+            ? snapshot.cumulativeTotal(through: reveal.sweep, metric: .apiValue) : snapshot.totalDollars)
         for run in Array(amount.runs) {
             let isInteger = run.numberPart == .integer || run.numberSymbol == .groupingSeparator
             let isCurrency = run.numberSymbol == .currency || String(amount[run.range].characters) == "<"
@@ -287,6 +325,7 @@ private struct WeeklyValueFlow: View {
     let snapshot: WeeklyUsageSnapshot
     let theme: WeeklyCardTheme
     let metric: WeeklyCardMetric
+    let sweep: Double
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -321,6 +360,10 @@ private struct WeeklyValueFlow: View {
                         y: baseline - height * CGFloat(values[index] / maximum))
             }
         }
+        var drawing = context
+        if sweep < 1 {
+            drawing.clip(to: Path(CGRect(x: 0, y: 0, width: inset + width * sweep, height: size.height)))
+        }
         var boundary = Array(repeating: 0.0, count: dayCount + 1)
         for item in snapshot.rankedProviders(for: metric) {
             let values = snapshot.cumulativeValues(for: item.provider, metric: metric)
@@ -332,22 +375,22 @@ private struct WeeklyValueFlow: View {
             appendCurve(Array(lowerPoints.reversed()), to: &band)
             band.closeSubpath()
             let color = theme.color(for: item.provider)
-            context.fill(band, with: .linearGradient(
+            drawing.fill(band, with: .linearGradient(
                 theme.areaGradient(for: item.provider),
                 startPoint: .zero, endPoint: CGPoint(x: 0, y: baseline)))
-            context.stroke(curve(upperPoints), with: .color(color), lineWidth: 1.2)
+            drawing.stroke(curve(upperPoints), with: .color(color), lineWidth: 1.2)
             boundary = upper
         }
 
         let ridge = points(boundary)
         if total > 0 {
-            context.stroke(curve(ridge), with: .color(theme.foreground.opacity(0.85)), lineWidth: 1.5)
+            drawing.stroke(curve(ridge), with: .color(theme.foreground.opacity(0.85)), lineWidth: 1.5)
             let markerIndices = sharesAxis ? [] : Set(snapshot.chartLabelDayIndices.map { $0 + 1 })
             for (index, point) in zip(indices, ridge) where markerIndices.contains(index) {
                 context.fill(Path(ellipseIn: CGRect(x: point.x - 2, y: point.y - 2, width: 4, height: 4)),
                              with: .color(theme.foreground))
             }
-            if let end = ridge.last {
+            if let end = tip(of: ridge, at: inset + width * sweep) {
                 context.fill(Path(ellipseIn: CGRect(x: end.x - 4, y: end.y - 4, width: 8, height: 8)),
                              with: .color(theme.foreground))
             }
@@ -363,6 +406,14 @@ private struct WeeklyValueFlow: View {
             context.draw(label, at: CGPoint(x: inset + width * CGFloat(index + 1) / CGFloat(dayCount), y: baseline + 16),
                          anchor: index == dayCount - 1 ? .trailing : .center)
         }
+    }
+
+    private func tip(of ridge: [CGPoint], at x: CGFloat) -> CGPoint? {
+        guard sweep < 1, let next = ridge.firstIndex(where: { $0.x >= x }) else { return ridge.last }
+        guard next > 0 else { return ridge.first }
+        let (start, end) = (ridge[next - 1], ridge[next])
+        let position = (x - start.x) / (end.x - start.x)
+        return CGPoint(x: x, y: start.y + (end.y - start.y) * position * position * (3 - 2 * position))
     }
 
     private func curve(_ points: [CGPoint]) -> Path {
@@ -385,6 +436,7 @@ private struct WeeklyValueFlow: View {
 private struct WeeklyContributionChart: View {
     let snapshot: WeeklyUsageSnapshot
     let theme: WeeklyCardTheme
+    let sweep: Double
     private let rail: CGFloat = 17
     private let gap: CGFloat = 1.8
 
@@ -417,10 +469,14 @@ private struct WeeklyContributionChart: View {
         for (index, day) in snapshot.days.enumerated() {
             let cell = snapshot.contributionCell(at: index)
             let origin = CGPoint(x: CGFloat(cell.column) * pitch, y: rail + CGFloat(cell.row) * pitch)
+            let tile = Path(roundedRect: CGRect(origin: origin, size: CGSize(width: pitch - gap, height: pitch - gap)),
+                            cornerRadius: 1.5)
+            let empty = theme.foreground.opacity(0.07)
             let fill = day.leadingProvider.map { theme.shade(for: $0, strength: max(0.24, scale.opacity(for: day.total))) }
-                ?? theme.foreground.opacity(0.07)
-            context.fill(Path(roundedRect: CGRect(origin: origin, size: CGSize(width: pitch - gap, height: pitch - gap)),
-                              cornerRadius: 1.5), with: .color(fill))
+                ?? empty
+            let lit = min(max((sweep * Double(columns + 3) - Double(cell.column)) / 3, 0), 1)
+            if lit < 1 { context.fill(tile, with: .color(empty.opacity(1 - lit))) }
+            context.fill(tile, with: .color(fill.opacity(lit)))
             if snapshot.calendar.component(.day, from: day.date) == 1 {
                 let label = Text(snapshot.dateText(day.date, format: "MMM").uppercased())
                     .font(.system(size: 10, weight: .medium, design: .monospaced))

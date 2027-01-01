@@ -431,6 +431,12 @@ struct WeeklyUsageSnapshotTests {
         let leap = WeeklyUsageSnapshot.make(buckets: [:], period: .lastYear, now: date("2025-06-01 12:00"), calendar: calendar)
         expect(leap.days.count == 366, "a leap year keeps all 366 days")
 
+        expect(card.cumulativeTotal(through: 0, metric: .tokens) == 0
+            && card.cumulativeTotal(through: 1, metric: .tokens) == Double(card.totalTokens),
+               "the opening count runs from zero to the card's total")
+        expect(card.cumulativeTotal(through: 1.0 / 365, metric: .tokens) == 200
+            && card.cumulativeTotal(through: 0.5 / 365, metric: .tokens) == 100,
+               "the opening count follows the days it has passed")
         expect(card.showsContributions && !WeeklyUsageSnapshot.make(buckets: [:], now: newYear, calendar: calendar).showsContributions,
                "only the full-year card has a contribution chart")
         expect(card.contributionCell(at: 0) == (0, 4) && card.contributionCell(at: 3) == (1, 0)

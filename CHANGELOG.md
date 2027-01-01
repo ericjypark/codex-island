@@ -8,9 +8,10 @@ tag was cut.
 
 ### Added
 
-- A usage card for all of 2026. It opens once if you update in January and have
-  2026 usage on this Mac, and stays available as **Last year** in the card's
-  Period menu. A contribution chart shows each day's tokens in the color of
+- A usage card for all of 2026. If you update in January and have 2026 usage on
+  this Mac, it slides out of the notch once and plays your year from January to
+  December. It stays available as **Last year** in the card's Period menu. A
+  contribution chart shows each day's tokens in the color of
   the provider you used most that day.
 
 ### Changed

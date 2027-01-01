@@ -293,6 +293,14 @@ struct WeeklyUsageSnapshot {
         return (1...5).map { max(0, Int((Double(days.count) * Double($0) / 5).rounded()) - 1) }
     }
 
+    func cumulativeTotal(through fraction: Double, metric: WeeklyCardMetric) -> Double {
+        let position = min(max(fraction, 0), 1) * Double(days.count)
+        return days.enumerated().reduce(0) { total, item in
+            let value = metric == .apiValue ? item.element.totalDollars : Double(item.element.total)
+            return total + value * min(max(position - Double(item.offset), 0), 1)
+        }
+    }
+
     var chartPointIndices: [Int] {
         guard days.count > 31 else { return Array(0...days.count) }
         let step = max(1, Int(ceil(Double(days.count) / 60)))

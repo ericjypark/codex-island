@@ -87,8 +87,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                         // The user may have opened the card while history was loading.
                         guard launchGate.isPending(version: version) else { return }
                         if recap.totalTokens > 0 {
+                            launchGate.complete(version: version)
                             launchGate.completeRecap(year: recapYear)
-                            WeeklyCardWindowController.shared.show(period: .lastYear, refresh: false)
+                            YearRecapStageController.shared.show(snapshot: recap)
                             return
                         }
                     }
