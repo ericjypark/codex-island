@@ -5,194 +5,182 @@ import Foundation
 struct YearRecapLayout: Equatable {
     static let wingInset: CGFloat = 32
     static let controlsHeight: CGFloat = 34
-    static let gap: CGFloat = 28
-    private static let inset: CGFloat = 12
+    private static let gap: CGFloat = 28
 
     let rest: CGSize
     let notch: CGSize
-    let cardSize: CGSize
-    let scale: CGFloat
-    let cardTop: CGFloat
+    let card: CGRect
 
     init(rest: CGSize, notch: CGSize, screen: CGSize, card: CGSize) {
         self.rest = rest
         self.notch = notch
-        cardSize = card
         let available = screen.height - notch.height - Self.controlsHeight - Self.gap
-        scale = min(1, (available - Self.gap * 2) / card.height)
-        cardTop = (notch.height + (available - card.height * scale) / 2).rounded()
+        let scale = min(1, (available - Self.gap * 2) / card.height)
+        let size = CGSize(width: card.width * scale, height: card.height * scale)
+        self.card = CGRect(x: -size.width / 2, y: (notch.height + (available - size.height) / 2).rounded(),
+                           width: size.width, height: size.height)
     }
 
     var compactWidth: CGFloat { rest.width + 52 }
-    var cardBottom: CGFloat { cardTop + cardSize.height * scale }
-    var controlsCenter: CGFloat { cardBottom + Self.gap + Self.controlsHeight / 2 }
-    /// The black at its largest, just before it lets go of the card.
-    var pourSize: CGSize { CGSize(width: cardSize.width * scale + Self.inset * 2, height: cardBottom + Self.inset) }
-    private var tileScale: CGFloat { notch.height * 0.7 / cardSize.height }
+    var controlsCenter: CGFloat { card.maxY + Self.gap + Self.controlsHeight / 2 }
+    /// The card while it is small enough to live in the island.
+    var tile: CGSize { CGSize(width: notch.height * 0.56, height: notch.height * 0.7) }
+    /// The card as a round drop that has just left the island.
+    var drop: CGRect { CGRect(x: -34, y: rest.height + 46, width: 68, height: 68) }
 
-    func cardScale(_ pose: YearRecapPose) -> CGFloat { YearRecapMotion.mix(tileScale, scale, pose.card) }
-
-    func cardFrame(_ pose: YearRecapPose) -> CGRect {
-        let size = CGSize(width: cardSize.width * cardScale(pose), height: cardSize.height * cardScale(pose))
-        let center = YearRecapMotion.mix(Self.wingInset - pose.wings / 2, 0, pose.travel)
-        let top = YearRecapMotion.mix((notch.height - cardSize.height * tileScale) / 2, cardTop, pose.fall)
-        return CGRect(x: center - size.width / 2, y: top, width: size.width, height: size.height)
+    func tileFrame(x: CGFloat) -> CGRect {
+        CGRect(x: x - tile.width / 2, y: (notch.height - tile.height) / 2, width: tile.width, height: tile.height)
     }
 }
 
-/// A piece of the black: one width at the top, another below, joined by curved shoulders.
-struct YearRecapDrop: Equatable {
-    var y: CGFloat = 0
-    var top: CGFloat
-    var body: CGFloat
-    var bottom: CGFloat
-    var radius: CGFloat = 14
-    /// Where it flares out to meet the screen edge.
-    var ear: CGFloat = 0
-    /// How far down the shoulders end, when something other than the widths decides it.
-    var shoulderLimit = CGFloat.infinity
+/// The island and the drop as one liquid: they bulge toward each other when close, share a
+/// neck while it can hold, and part on their own when the distance gets too large.
+struct YearRecapLiquid: Equatable {
+    var island: CGSize
+    var drop: CGRect?
+    var dropRadius: CGFloat = 0
+    /// How far the pull between the two reaches.
+    var pull: CGFloat = 0
 
-    var corner: CGFloat { min(radius, (bottom - y) * 0.48, body * 0.5) }
-    var shoulder: CGFloat { max(y + ear, min(bottom - corner, y + 40 + abs(body - top) * 0.7, shoulderLimit)) }
+    /// The distance between the two, along the middle.
+    var gap: CGFloat { max((drop?.minY ?? 0) - island.height, 0) }
+    var bottom: CGFloat { max(island.height + pull, (drop?.maxY ?? 0) + pull / 4) }
+
+    /// Half the width of the black at this height, or 0 where there is none.
+    func halfWidth(at y: CGFloat) -> CGFloat {
+        // The edge itself counts, or the black would end a pixel short of the island.
+        let edge: CGFloat = 0.001
+        guard distance(0, y) < edge else { return 0 }
+        var (inside, outside) = (CGFloat(0), max(island.width, drop?.width ?? 0) / 2 + pull)
+        for _ in 0..<16 {
+            let middle = (inside + outside) / 2
+            if distance(middle, y) < edge { inside = middle } else { outside = middle }
+        }
+        return inside
+    }
+
+    private func distance(_ x: CGFloat, _ y: CGFloat) -> CGFloat {
+        // Runs past the screen edge, where the island has no corners.
+        let island = box(x, y, CGRect(x: -island.width / 2, y: -60, width: island.width, height: island.height + 60), 14)
+        guard let drop else { return island }
+        let other = box(x, y, drop, dropRadius)
+        guard pull > 0 else { return min(island, other) }
+        let blend = max(pull - abs(island - other), 0) / pull
+        return min(island, other) - blend * blend * pull / 4
+    }
+
+    private func box(_ x: CGFloat, _ y: CGFloat, _ rect: CGRect, _ radius: CGFloat) -> CGFloat {
+        let corner = min(radius, rect.width / 2, rect.height / 2)
+        let dx = abs(x - rect.midX) - rect.width / 2 + corner
+        let dy = abs(y - rect.midY) - rect.height / 2 + corner
+        return hypot(max(dx, 0), max(dy, 0)) + min(max(dx, dy), 0) - corner
+    }
 }
 
 /// Everything the recap draws at one instant. Each pose is a pure function of time, so the
 /// motion can be rendered frame by frame and tested without a clock.
 struct YearRecapPose: Equatable {
     var mass = 0.0
-    var wings: CGFloat
-    var island: YearRecapDrop
-    /// The two halves of the neck between the island and the card, once the notch lets go of it.
-    var neck: [YearRecapDrop] = []
-    var open = 0.0
-    /// The tile turning into the card: down out of the notch, across to the center, up to size.
-    var fall = 0.0
-    var travel = 0.0
-    var card = 0.0
-    /// The logo that stands in for the card's contents while it is small.
+    var liquid: YearRecapLiquid
+    var card: CGRect
+    var radius: CGFloat = 4.5
+    /// Black still wrapped around the card.
+    var rim: CGFloat = 0
+    /// The card's own color over its contents, and the logo that stands in for them while it is small.
     var cover = 1.0
+    var logo = 1.0
     var compact = 0.0
+    var shadow = 0.0
     var year = 0.0
     var month = 0.0
     var controls = 0.0
     var progress = 0.0
-    var released = 0.0
     /// The real island fades out and in only while the black over it is solid.
     var hidesIsland = false
     var backdrop = false
 
-    static func rest(_ layout: YearRecapLayout) -> Self {
-        Self(wings: layout.rest.width, island: YearRecapDrop(top: layout.rest.width, body: layout.rest.width, bottom: layout.rest.height))
-    }
+    var wings: CGFloat { liquid.island.width }
 }
 
 enum YearRecapMotion {
     static let drop = 1.25
-    static let release = drop + 0.40
-    static let pinch = release + 0.17
-    static let yearStart = drop + 0.36
+    static let pinch = drop + 0.26
+    static let yearStart = drop + 0.60
     static let yearDuration = 3.2
     static let yearEnd = yearStart + yearDuration
     static let openDuration = yearEnd + 1.3
-    static let closeDuration = 0.84
+    static let closeDuration = 0.96
+    private static let caught = 0.28
+    private static let rim: CGFloat = 10
 
     static func opening(_ time: Double, _ layout: YearRecapLayout) -> YearRecapPose {
-        var pose = YearRecapPose.rest(layout)
+        // The island draws in before it lets a drop go, and rebounds once the drop is off.
+        let gather = ease(time, drop - 0.24, drop)
+        let rebound = spring(time - pinch, response: 0.40, damping: 0.46)
+        let widen = spring(time - 0.10, response: 0.42, damping: 0.48) - spring(time - yearEnd + 0.20, response: 0.30, damping: 0.82)
+        let wings = mix(layout.rest.width, layout.compactWidth, widen) - 58 * (gather - rebound)
+        let swell = 6 * bump(time, 0.10, 0.40)
+
+        // The drop hangs, then opens. The second move starts before the first is over, so it never stops in the air.
+        let hang = spring(time - drop, response: 0.50, damping: 0.92)
+        let open = time - pinch - 0.07
+        let tile = layout.tileFrame(x: (YearRecapLayout.wingInset - wings / 2) * (1 - gather))
+        let hanging = mix(tile, layout.drop, hang)
+        let card = edges(width: mix(hanging.width, layout.card.width, spring(open, response: 0.58, damping: 0.76)),
+                         middle: hanging.midX,
+                         top: mix(hanging.minY, layout.card.minY, spring(open, response: 0.60, damping: 0.86)),
+                         bottom: mix(hanging.maxY, layout.card.maxY, spring(open, response: 0.55, damping: 0.78)))
         let played = ease(time, yearEnd - 0.30, yearEnd - 0.05)
+
+        var pose = YearRecapPose(liquid: YearRecapLiquid(island: CGSize(width: wings, height: layout.rest.height + swell)), card: card)
         pose.mass = ease(time, 0, 0.12) * (1 - ease(time, yearEnd + 0.04, yearEnd + 0.22))
-        pose.compact = spring(time - 0.22, response: 0.42, damping: 0.72)
-        pose.wings = mix(layout.rest.width, layout.compactWidth,
-                         spring(time - 0.10, response: 0.42, damping: 0.48) - spring(time - yearEnd + 0.20, response: 0.30, damping: 0.82))
-            - 14 * bump(time, drop - 0.20, drop + 0.10)
-
-        pose.open = clamp(spring(time - drop, response: 0.50, damping: 1)) * (1 - ease(time, release - 0.12, release))
-        pose.released = clamp(spring(time - pinch, response: 0.44, damping: 1))
-        if time < release {
-            pose.island = pour(time, pose, layout)
-            pose.island.bottom += 6 * bump(time, 0.10, 0.40)
-        } else {
-            (pose.island, pose.neck) = split(time, pose, layout)
+        pose.radius = mix(mix(4.5, layout.drop.width / 2, ease(time, drop, drop + 0.15)), 20, ease(open, 0, 0.30))
+        pose.rim = rim * ease(time, drop, drop + 0.12) * (1 - ease(open, 0.03, 0.26))
+        if time > drop, pose.rim > 0 {
+            pose.wrap(neck: 90 * ease(time, drop, drop + 0.10) * (1 - ease(time, drop + 0.08, pinch)),
+                      reach: 1 - ease(time, pinch, pinch + 0.10))
         }
-
-        // Dips as the neck breaks, as if it had been holding the card up.
-        pose.fall = spring(time - drop, response: 0.34, damping: 0.90) + 0.06 * bump(time, pinch - 0.02, pinch + 0.34)
-        pose.travel = spring(time - drop - 0.07, response: 0.32, damping: 0.90)
-        pose.card = spring(time - drop - 0.07, response: 0.50, damping: 0.80)
-        pose.cover = 1 - ease(time, drop + 0.20, drop + 0.50)
-
+        pose.cover = 1 - ease(time, drop + 0.50, drop + 0.66)
+        pose.logo = 1 - ease(time, drop + 0.48, drop + 0.74)
+        pose.compact = spring(time - 0.22, response: 0.42, damping: 0.72)
+        pose.shadow = ease(open, 0.06, 0.50)
         pose.progress = clamp((time - yearStart) / yearDuration)
-        pose.year = pose.compact * (1 - played)
-        pose.month = ease(time, yearStart + 0.1, yearStart + 0.4) * (1 - played)
+        pose.year = pose.compact * (1 - clamp(2.5 * (gather - rebound))) * (1 - played)
+        pose.month = ease(time, yearStart, yearStart + 0.3) * (1 - played)
         pose.controls = spring(time - yearEnd, response: 0.42, damping: 0.74)
         pose.hidesIsland = time >= 0.12 && time < yearEnd - 0.20
-        pose.backdrop = time >= drop
+        pose.backdrop = time >= drop + 0.10
         return pose
     }
 
-    /// The black runs out of the notch bottom edge first, with the card inside it.
-    private static func pour(_ time: Double, _ pose: YearRecapPose, _ layout: YearRecapLayout) -> YearRecapDrop {
-        let open = clamp(spring(time - drop, response: 0.50, damping: 1))
-        return YearRecapDrop(
-            top: pose.wings,
-            body: mix(pose.wings, layout.pourSize.width, spring(time - drop - 0.04, response: 0.48, damping: 0.80)),
-            bottom: mix(layout.rest.height, layout.pourSize.height, spring(time - drop, response: 0.50, damping: 0.78)),
-            radius: 14 + 18 * open + 44 * max(0, 4 * open * (1 - open)),
-            ear: 10 * open, shoulderLimit: layout.cardTop - 10)
-    }
-
-    /// The neck thins until it breaks. Then the upper half springs back into the island and the
-    /// lower half sinks behind the card.
-    private static func split(_ time: Double, _ pose: YearRecapPose, _ layout: YearRecapLayout) -> (YearRecapDrop, [YearRecapDrop]) {
-        let full = pour(time, pose, layout)
-        let thinning = clamp((time - release) / (pinch - release))
-        let waist = mix(pose.wings, 6, pow(thinning, 1.5))
-        let waistY = mix(full.ear, layout.rest.height + (layout.cardTop - layout.rest.height) * 0.42, ease(thinning, 0, 0.8))
-        let snap = spring(time - pinch, response: 0.24, damping: 0.90)
-        let hide = spring(time - release, response: 0.30, damping: 1)
-
-        let island = YearRecapDrop(top: pose.wings, body: pose.wings, bottom: layout.rest.height, ear: full.ear * (1 - thinning))
-        let drip = max(0, mix(waistY - layout.rest.height + min(14, waist / 2), 0, spring(time - pinch, response: 0.18, damping: 0.90)))
-        let upper = YearRecapDrop(
-            y: layout.rest.height - 14, top: pose.wings - 2, body: mix(waist, 22, snap),
-            bottom: layout.rest.height - 1 + drip, radius: min(14, drip * 0.5))
-        let lower = YearRecapDrop(
-            y: mix(waistY, layout.cardTop + 22, snap),
-            top: mix(waist, 12, snap),
-            body: mix(full.body, layout.cardSize.width * layout.scale - 6, hide),
-            bottom: mix(full.bottom, layout.cardBottom - 6, hide),
-            radius: full.radius,
-            shoulderLimit: mix(mix(full.shoulder, layout.cardTop + 10, ease(thinning, 0, 1)), layout.cardTop + 30, snap))
-        return (island, [upper, lower])
-    }
-
-    /// The black reaches out of the notch again, takes the card back as a tile, and leaves the
-    /// island as it was found. Starts from wherever the opening was.
+    /// The card shrinks back to a drop, rises until the island catches it, and the island is
+    /// left as it was found. Starts from wherever the opening was.
     static func closing(_ time: Double, from start: YearRecapPose, _ layout: YearRecapLayout) -> YearRecapPose {
         var pose = start
-        let settle = spring(time - 0.46, response: 0.26, damping: 0.74)
-        let reach = pow(bump(time, 0.03, 0.45), 1.4) * (1 - start.open)
-        pose.wings = mix(mix(start.wings, layout.compactWidth, ease(time, 0, 0.2)), layout.rest.width, settle)
-        pose.neck = []
-        pose.island.top = pose.wings
-        pose.island.body = mix(start.island.body, pose.wings, spring(time - 0.04, response: 0.36, damping: 0.78)) + 90 * reach
-        pose.island.bottom = max(layout.rest.height, mix(start.island.bottom, layout.rest.height,
-                                                        spring(time - 0.05, response: 0.40, damping: 0.88))) + 180 * reach
-        pose.open = max(start.open * (1 - clamp(spring(time, response: 0.34, damping: 1))), 0.5 * reach)
-        pose.island.radius = max(mix(start.island.radius, 14, ease(time, 0, 0.4)), 14 + 40 * reach)
-        pose.island.ear = 10 * pose.open
-        pose.released = start.released * (1 - ease(time, 0, 0.2))
-        // Smaller first, then back up into the wing, so the notch never cuts the card.
-        pose.card = start.card * (1 - spring(time, response: 0.33, damping: 0.95))
-        pose.travel = start.travel * (1 - spring(time - 0.05, response: 0.28, damping: 0.95))
-        pose.fall = start.fall * (1 - spring(time - 0.10, response: 0.28, damping: 1))
-        pose.cover = mix(start.cover, 1, ease(time, 0, 0.16))
-        let leaving = 1 - ease(time, 0.46, 0.60)
+        let leaving = 1 - ease(time, 0.50, 0.64)
+        if start.card.maxY > layout.rest.height {
+            let shrink = spring(time, response: 0.32, damping: 0.94)
+            let rise = spring(time - 0.24, response: 0.36, damping: 0.96)
+            pose.card = mix(mix(start.card, layout.drop, shrink), layout.tileFrame(x: 0), rise)
+            pose.radius = mix(start.radius, layout.drop.width / 2, shrink)
+            pose.rim = mix(start.rim, rim, ease(time, 0.03, 0.15)) * (1 - ease(time, 0.44, 0.60))
+            let held = start.liquid.pull > 2 * start.liquid.gap
+            pose.wrap(neck: 90 * (held ? 1 : ease(time, caught, caught + 0.09)) * (1 - ease(time, 0.48, 0.64)),
+                      reach: held ? 1 : ease(time, caught - 0.10, caught))
+            pose.liquid.pull = mix(start.liquid.pull, pose.liquid.pull, ease(time, 0, 0.12))
+        }
+        pose.liquid.island = CGSize(
+            width: mix(start.wings, layout.rest.width, ease(time, 0, 0.3)) + 40 * bump(time, 0.38, 0.72),
+            height: mix(start.liquid.island.height, layout.rest.height, ease(time, 0, 0.2)))
+        pose.cover = mix(start.cover, 1, ease(time, 0, 0.09))
+        pose.logo = mix(start.logo, 1, ease(time, 0.05, 0.17))
         pose.compact = start.compact * leaving
-        pose.year = max(start.year, start.compact * ease(time, 0.16, 0.30)) * leaving
+        pose.shadow = start.shadow * (1 - ease(time, 0, 0.18))
+        pose.year = start.year * (1 - ease(time, 0, 0.1))
         pose.month = start.month * (1 - ease(time, 0, 0.1))
         pose.controls = start.controls * (1 - ease(time, 0, 0.1))
-        pose.mass = mix(start.mass, 1, ease(time, 0, 0.05)) * (1 - ease(time, closeDuration - 0.24, closeDuration))
-        pose.hidesIsland = (start.hidesIsland || time >= 0.06) && time < closeDuration - 0.46
+        pose.mass = mix(start.mass, 1, ease(time, 0, 0.05)) * (1 - ease(time, closeDuration - 0.22, closeDuration))
+        pose.hidesIsland = (start.hidesIsland || time >= 0.06) && time < closeDuration - 0.48
         pose.backdrop = false
         return pose
     }
@@ -214,10 +202,30 @@ enum YearRecapMotion {
     }
 
     private static func bump(_ time: Double, _ start: Double, _ end: Double) -> Double {
-        sin(.pi * clamp((time - start) / (end - start)))
+        let wave = sin(.pi * clamp((time - start) / (end - start)))
+        return wave * wave
     }
 
     static func clamp(_ value: Double) -> Double { min(max(value, 0), 1) }
 
     static func mix(_ from: CGFloat, _ to: CGFloat, _ amount: Double) -> CGFloat { from + (to - from) * amount }
+
+    private static func mix(_ from: CGRect, _ to: CGRect, _ amount: Double) -> CGRect {
+        edges(width: mix(from.width, to.width, amount), middle: mix(from.midX, to.midX, amount),
+              top: mix(from.minY, to.minY, amount), bottom: mix(from.maxY, to.maxY, amount))
+    }
+
+    private static func edges(width: CGFloat, middle: CGFloat, top: CGFloat, bottom: CGFloat) -> CGRect {
+        CGRect(x: middle - width / 2, y: top, width: width, height: bottom - top)
+    }
+}
+
+private extension YearRecapPose {
+    /// Sets the pull that makes the neck this wide: the two shapes touch when it is twice the
+    /// gap, and the rest follows from the curve of the drop. A reach below 1 lets them part.
+    mutating func wrap(neck: CGFloat, reach: CGFloat) {
+        liquid.drop = card.insetBy(dx: -rim, dy: -rim)
+        liquid.dropRadius = radius + rim
+        liquid.pull = 2 * liquid.gap * reach + neck * neck / 176
+    }
 }

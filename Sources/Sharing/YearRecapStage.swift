@@ -142,19 +142,14 @@ struct YearRecapScene: View, Animatable {
     var body: some View {
         let pose = closingFrom.map { YearRecapMotion.closing(closeClock, from: $0, layout) }
             ?? YearRecapMotion.opening(openClock, layout)
-        let shape = YearRecapSilhouette(drops: pose.neck + [pose.island])
         GeometryReader { geometry in
             let center = geometry.size.width / 2
-            let frame = layout.cardFrame(pose)
             ZStack {
                 // A fully clear window would let clicks through to whatever is behind it.
                 Color.black.opacity(0.01)
                     .onTapGesture { if openClock >= YearRecapMotion.yearEnd { onDismiss() } }
                 ZStack {
-                    shape.fill(.black)
-                        .shadow(color: .black.opacity(0.45 * pose.open), radius: 30, y: 14)
-                    // Keeps the edge readable over dark windows, as the Dynamic Island does.
-                    shape.stroke(.white.opacity(0.13 * pose.open), lineWidth: 1)
+                    YearRecapLiquidShape(liquid: pose.liquid).fill(.black)
                     Text(snapshot.dateText(snapshot.interval.start, format: "yyyy"))
                         .materialized(pose.year)
                         .position(x: center + pose.wings / 2 - YearRecapLayout.wingInset, y: layout.notch.height / 2)
@@ -166,7 +161,7 @@ struct YearRecapScene: View, Animatable {
                 .foregroundStyle(.white)
                 .opacity(pose.mass)
                 card(pose)
-                    .position(x: center + frame.midX, y: frame.midY)
+                    .position(x: center + pose.card.midX, y: pose.card.midY)
                 controls
                     .materialized(pose.controls)
                     .allowsHitTesting(pose.controls > 0.5)
@@ -181,25 +176,26 @@ struct YearRecapScene: View, Animatable {
     }
 
     private func card(_ pose: YearRecapPose) -> some View {
-        let scale = layout.cardScale(pose)
-        let radius = YearRecapMotion.mix(4.5, 20, pose.card)
+        let scale = pose.card.width / WeeklyCardFormat.feed.size.width
         let theme = snapshot.tier(for: metric, quote: quote).theme
+        let shape = RoundedRectangle(cornerRadius: pose.radius, style: .continuous)
         return YearRecapCard(progress: pose.progress, snapshot: snapshot, metric: metric, quote: quote)
             .equatable()
-            .overlay {
-                // The card's own blue hides its contents before the logo shows, so they never overlap.
-                theme.background.opacity(YearRecapMotion.clamp(pose.cover * 2))
-                WeeklyCardBrandMark().foregroundStyle(theme.foreground).frame(width: 300, height: 300)
-                    .opacity(YearRecapMotion.clamp(pose.cover * 2 - 1))
-            }
-            .clipShape(RoundedRectangle(cornerRadius: radius / scale, style: .continuous))
             .scaleEffect(scale)
-            .frame(width: layout.cardSize.width * scale, height: layout.cardSize.height * scale)
+            .frame(width: pose.card.width, height: pose.card.height)
+            .overlay {
+                theme.background.opacity(pose.cover)
+                WeeklyCardBrandMark().foregroundStyle(theme.foreground).frame(width: 300, height: 300)
+                    .scaleEffect(scale)
+                    .frame(width: pose.card.width, height: pose.card.height)
+                    .materialized(pose.logo)
+            }
+            .clipShape(shape)
             .background {
                 // Shadows of a plain shape, so they are not redrawn while the year plays.
-                RoundedRectangle(cornerRadius: radius, style: .continuous).fill(theme.background)
-                    .shadow(color: theme.background.opacity(0.55 * pose.released), radius: 60)
-                    .shadow(color: .black.opacity(0.35 * pose.released), radius: 24, y: 16)
+                shape.fill(theme.background)
+                    .shadow(color: theme.background.opacity(0.55 * pose.shadow), radius: 60)
+                    .shadow(color: .black.opacity(0.35 * pose.shadow), radius: 24, y: 16)
             }
             .materialized(pose.compact)
     }
@@ -230,33 +226,16 @@ struct YearRecapScene: View, Animatable {
     }
 }
 
-struct YearRecapSilhouette: Shape {
-    let drops: [YearRecapDrop]
+struct YearRecapLiquidShape: Shape {
+    let liquid: YearRecapLiquid
 
     func path(in rect: CGRect) -> Path {
-        drops.reduce(into: Path()) { $0.addPath(outline($1, center: rect.midX)) }
-    }
-
-    private func outline(_ drop: YearRecapDrop, center: CGFloat) -> Path {
-        let (top, body, corner) = (drop.top / 2, drop.body / 2, drop.corner)
-        let neck = drop.y + drop.ear
-        let middle = (neck + drop.shoulder) / 2
-        let curve = corner * 0.36
-        func right(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: center + x, y: y) }
-        func left(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: center - x, y: y) }
-        return Path { path in
-            path.move(to: right(top + drop.ear, drop.y))
-            path.addQuadCurve(to: right(top, neck), control: right(top, drop.y))
-            path.addCurve(to: right(body, drop.shoulder), control1: right(top, middle), control2: right(body, middle))
-            path.addLine(to: right(body, drop.bottom - corner))
-            path.addCurve(to: right(body - corner, drop.bottom),
-                          control1: right(body, drop.bottom - curve), control2: right(body - curve, drop.bottom))
-            path.addLine(to: left(body - corner, drop.bottom))
-            path.addCurve(to: left(body, drop.bottom - corner),
-                          control1: left(body - curve, drop.bottom), control2: left(body, drop.bottom - curve))
-            path.addLine(to: left(body, drop.shoulder))
-            path.addCurve(to: left(top, neck), control1: left(body, middle), control2: left(top, middle))
-            path.addQuadCurve(to: left(top + drop.ear, drop.y), control: left(top, drop.y))
+        let step: CGFloat = 0.5
+        let rows = stride(from: 0, through: liquid.bottom, by: step).map { (y: $0, half: liquid.halfWidth(at: $0)) }
+        // Empty rows part the island from the drop.
+        return rows.split { $0.half == 0 }.reduce(into: Path()) { path, piece in
+            path.addLines(piece.map { CGPoint(x: rect.midX + $0.half, y: $0.y) }
+                          + piece.reversed().map { CGPoint(x: rect.midX - $0.half, y: $0.y) })
             path.closeSubpath()
         }
     }

@@ -29,84 +29,90 @@ struct YearRecapMotionTests {
         let frame = 1.0 / 120
         let opening = stride(from: 0, through: YearRecapMotion.openDuration, by: frame).map { YearRecapMotion.opening($0, layout) }
         let finished = YearRecapMotion.opening(YearRecapMotion.openDuration, layout)
-        let place = CGRect(x: -layout.cardSize.width * layout.scale / 2, y: layout.cardTop,
-                           width: layout.cardSize.width * layout.scale, height: layout.cardSize.height * layout.scale)
+        let island = YearRecapLiquid(island: layout.rest)
         expect(layout.controlsCenter + YearRecapLayout.controlsHeight / 2 + 20 <= screen.height, "\(name): the card and buttons fit the screen")
-        expect(opening[0].island.top == layout.rest.width && opening[0].island.body == layout.rest.width
-               && opening[0].island.bottom == layout.rest.height && opening[0].mass == 0, "\(name): starts exactly as the island")
-        expect(finished.island == YearRecapPose.rest(layout).island && finished.mass == 0, "\(name): gives the island back once the year has played")
-        expect(layout.cardFrame(finished) == place, "\(name): the card settles in its place")
+        expect(opening[0].liquid == island && opening[0].mass == 0, "\(name): starts exactly as the island")
+        expect(island.halfWidth(at: layout.rest.height) > 0 && island.halfWidth(at: layout.rest.height + 0.5) == 0
+               && abs(island.halfWidth(at: 0) - layout.rest.width / 2) < 0.1, "\(name): the black covers the island to the pixel")
+        expect(finished.liquid == island && finished.mass == 0, "\(name): gives the island back once the year has played")
+        expect(finished.card == layout.card && finished.radius == 20 && finished.cover == 0 && finished.logo == 0,
+               "\(name): the card settles in its place")
         expect(finished.progress == 1 && finished.controls == 1 && finished.year == 0 && finished.month == 0,
                "\(name): ends on the finished card with its buttons")
-
-        let pour = YearRecapMotion.opening(YearRecapMotion.drop + 0.15, layout).island
-        expect((pour.bottom - layout.rest.height) / (layout.pourSize.height - layout.rest.height)
-               > (pour.body - layout.compactWidth) / (layout.pourSize.width - layout.compactWidth) && pour.body > pour.top,
-               "\(name): pours from the bottom edge, still held by the notch")
-        checkNeck(layout, name, place)
+        checkDrop(layout, name)
         checkFlow(opening, layout, "\(name) opening")
-        for (index, pose) in opening.enumerated() where pose.neck.isEmpty && pose.compact > 0.05 {
-            expect(holds(pose.island, layout.cardFrame(pose)), "\(name): the card stays inside the black until it is let go, frame \(index)")
-        }
 
-        for start in [0.05, 0.6, YearRecapMotion.drop + 0.2, YearRecapMotion.release + 0.1, 3, YearRecapMotion.openDuration] {
+        for start in [0.05, 0.6, 1.2, YearRecapMotion.drop + 0.1, YearRecapMotion.pinch - 0.03, YearRecapMotion.pinch + 0.1, 3,
+                      YearRecapMotion.openDuration] {
             let from = YearRecapMotion.opening(start, layout)
             let closing = stride(from: 0, to: YearRecapMotion.closeDuration, by: frame).map {
                 YearRecapMotion.closing($0, from: from, layout)
             }
             let end = YearRecapMotion.closing(YearRecapMotion.closeDuration, from: from, layout)
-            let restored = [(end.island.top, layout.rest.width), (end.island.body, layout.rest.width), (end.island.bottom, layout.rest.height)]
-            expect(restored.allSatisfy { abs($0 - $1) < 0.5 } && end.mass == 0 && end.compact == 0,
-                   "\(name): closing at \(start)s hands back the island as it was")
-            expect(closing[0].island.bottom == from.island.bottom && layout.cardFrame(closing[0]) == layout.cardFrame(from),
+            expect(abs(end.wings - layout.rest.width) < 0.5 && outline(end, layout.rest.height) == outline(finished, layout.rest.height)
+                   && end.mass == 0 && end.compact == 0, "\(name): closing at \(start)s hands back the island as it was")
+            let visible = from.rim > 0 ? from.card.maxY : from.card.minY - 1
+            expect(closing[0].card == from.card && closing[0].radius == from.radius
+                   && zip(outline(closing[0], visible), outline(from, visible)).allSatisfy { abs($0 - $1) < 0.5 },
                    "\(name): closing at \(start)s continues from the current shape")
-            expect(closing.dropFirst(36).allSatisfy { $0.compact < 0.05 || holds($0.island, layout.cardFrame($0)) },
-                   "\(name): closing at \(start)s ends with the card inside the black")
             checkFlow([from] + closing, layout, "\(name) closing at \(start)s")
             expect(!end.hidesIsland && !end.backdrop, "\(name): closing at \(start)s leaves the island and the screen visible")
         }
+
+        let closing = stride(from: 0, to: YearRecapMotion.closeDuration, by: frame).map { YearRecapMotion.closing($0, from: finished, layout) }
+        let caught = closing.firstIndex { $0.liquid.drop != nil && $0.rim > 1 && neck($0) > 0 } ?? 0
+        expect(caught > 0 && closing[caught].card.width < layout.drop.width * 1.2
+               && closing[caught].radius >= closing[caught].card.width / 2 && neck(closing[caught]) < 12,
+               "\(name): the card is a round drop again by the time the island catches it, \(closing[caught].card.width) wide with a \(neck(closing[caught])) neck")
     }
 
-    static func holds(_ black: YearRecapDrop, _ card: CGRect) -> Bool {
-        card.maxY <= black.bottom + 0.5 && abs(card.midX) + card.width / 2 <= max(black.body, black.top) / 2
+    static func outline(_ pose: YearRecapPose, _ bottom: CGFloat) -> [CGFloat] {
+        stride(from: 0, through: bottom, by: 2).map { pose.liquid.halfWidth(at: $0) }
     }
 
-    static func checkNeck(_ layout: YearRecapLayout, _ name: String, _ place: CGRect) {
-        let held = YearRecapMotion.opening(YearRecapMotion.release - 0.0001, layout).island
-        let letGo = YearRecapMotion.opening(YearRecapMotion.release, layout).neck[1]
-        expect(abs(held.body - letGo.body) < 1 && abs(held.bottom - letGo.bottom) < 1
-               && abs(held.top - letGo.top) < 1 && abs(held.shoulder - letGo.shoulder) < 1, "\(name): lets go without changing shape")
-        for time in stride(from: YearRecapMotion.release, to: YearRecapMotion.pinch, by: 1.0 / 120) {
-            let neck = YearRecapMotion.opening(time, layout).neck
-            expect(neck[0].bottom >= neck[1].y, "\(name): the neck holds until it breaks")
+    /// The narrowest black between the island and the middle of the card, or 0 once they have parted.
+    static func neck(_ pose: YearRecapPose) -> CGFloat {
+        stride(from: 0, through: pose.card.midY, by: 0.5).map { pose.liquid.halfWidth(at: $0) * 2 }.min() ?? 0
+    }
+
+    static func checkDrop(_ layout: YearRecapLayout, _ name: String) {
+        let frame = 1.0 / 240
+        let fall = stride(from: YearRecapMotion.drop + 0.03, to: YearRecapMotion.drop + 0.5, by: frame).map { YearRecapMotion.opening($0, layout) }
+        let parted = fall.firstIndex { neck($0) == 0 } ?? 0
+        expect(parted > 0 && fall[parted...].allSatisfy { neck($0) == 0 }, "\(name): the drop parts from the island once")
+        expect(abs(Double(parted) * frame + 0.03 + YearRecapMotion.drop - YearRecapMotion.pinch) < 0.03,
+               "\(name): and the island rebounds as it does")
+        let necks = fall[..<parted].map(neck)
+        expect(necks[parted - 1] < 4 && zip(necks, necks.dropFirst()).suffix(24).allSatisfy { $0 > $1 - 0.5 && $0 - $1 < 5 },
+               "\(name): the neck thins to a thread before it breaks, \(necks.suffix(24))")
+        expect(fall[parted..<parted + 16].allSatisfy { $0.card.height < layout.drop.height * 1.2 && $0.radius >= $0.card.width / 2 },
+               "\(name): the drop is round and free before it opens")
+        expect(zip(fall, fall.dropFirst()).prefix(Int(0.44 / frame)).allSatisfy { $1.card.maxY - $0.card.maxY > 0.2 },
+               "\(name): it keeps falling while it opens")
+        for (index, pose) in fall.enumerated() where pose.rim > 0 {
+            expect(pose.liquid.halfWidth(at: pose.card.midY) >= pose.card.width / 2, "\(name): black wraps the drop, frame \(index)")
         }
-        let broken = YearRecapMotion.opening(YearRecapMotion.pinch + 0.03, layout).neck
-        expect(broken[0].bottom < broken[1].y - 2, "\(name): then it breaks")
-        let gone = YearRecapMotion.opening(YearRecapMotion.pinch + 0.3, layout)
-        expect(gone.neck[0].bottom <= layout.rest.height && place.insetBy(dx: 2, dy: 4).contains(
-            CGRect(x: -gone.neck[1].body / 2, y: gone.neck[1].y, width: gone.neck[1].body, height: gone.neck[1].bottom - gone.neck[1].y)),
-               "\(name): and both halves end up out of sight")
     }
 
     static func checkFlow(_ poses: [YearRecapPose], _ layout: YearRecapLayout, _ name: String) {
         for (index, pose) in poses.enumerated() {
-            expect(pose.island.bottom >= layout.rest.height - 0.01, "\(name): never uncovers the notch, frame \(index)")
-            guard pose.compact > 0.15 else { continue }
-            let card = layout.cardFrame(pose)
-            let hidden = card.intersection(CGRect(x: -layout.notch.width / 2, y: 0, width: layout.notch.width, height: layout.notch.height))
-            expect(hidden.isNull || hidden.width * hidden.height < card.width * card.height * 0.02,
-                   "\(name): the notch does not cut the card, frame \(index)")
+            expect(pose.liquid.island.height >= layout.rest.height - 0.01, "\(name): never uncovers the notch, frame \(index)")
+            expect(pose.card.maxY <= layout.notch.height || abs(pose.card.midX) < 0.5, "\(name): leaves from the middle, frame \(index)")
+            expect(pose.year < 0.15 || pose.wings / 2 - YearRecapLayout.wingInset - 15 >= layout.notch.width / 2,
+                   "\(name): the notch does not cut the year, frame \(index)")
         }
         for index in poses.indices.dropFirst() where poses[index].hidesIsland != poses[index - 1].hidesIsland {
             let fade = poses[index..<min(index + (poses[index].hidesIsland ? 12 : 24), poses.count)]
             expect(fade.allSatisfy { $0.mass > 0.99 }, "\(name): stays solid black while the island swaps underneath, frame \(index)")
         }
         for (index, pair) in zip(poses, poses.dropFirst()).enumerated() {
-            let (before, after) = (layout.cardFrame(pair.0), layout.cardFrame(pair.1))
-            let card = max(abs(before.minY - after.minY), abs(before.maxY - after.maxY), abs(before.midX - after.midX))
-            let black = pair.0.neck.isEmpty == pair.1.neck.isEmpty
-                ? max(abs(pair.0.island.bottom - pair.1.island.bottom), abs(pair.0.island.body - pair.1.island.body)) : 0
-            expect(max(card, black) < 48, "\(name): moves without a jump, frame \(index) moved \(max(card, black))")
+            let (before, after) = pair
+            let moved = [before.card.minY - after.card.minY, before.card.maxY - after.card.maxY, before.card.width - after.card.width,
+                         before.wings - after.wings, before.liquid.island.height - after.liquid.island.height].map(abs).max() ?? 0
+            expect(moved < 48, "\(name): moves without a jump, frame \(index) moved \(moved)")
+            expect(abs(before.rim - after.rim) < 2 && abs(before.radius - after.radius) < 6
+                   && (before.liquid.drop == nil || after.liquid.drop == nil || abs(before.liquid.pull - after.liquid.pull) < 16),
+                   "\(name): the liquid changes without a jump, frame \(index)")
         }
     }
 
