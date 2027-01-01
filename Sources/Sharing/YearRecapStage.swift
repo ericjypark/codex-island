@@ -40,7 +40,11 @@ final class YearRecapStageController {
             hideIsland: { [weak island] in Self.fade(island?.window, to: $0 ? 0 : 1, duration: $0 ? 0.1 : 0.2) },
             showBackdrop: { Self.fade(backdrop, to: $0 ? 1 : 0, duration: $0 ? 0.6 : 0.5) },
             onCustomize: { WeeklyCardWindowController.shared.show(period: .lastYear, refresh: false, on: screen) },
-            onClosed: { [weak self] in self?.close() }
+            onClosed: { [weak self, weak island] in
+                // The closing animation has normally done this by now. If it were ever cut short, the island would stay gone.
+                Self.fade(island?.window, to: 1, duration: 0)
+                self?.close()
+            }
         )))
         window = stage
         self.backdrop = backdrop
