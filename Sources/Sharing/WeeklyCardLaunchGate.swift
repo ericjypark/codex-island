@@ -26,11 +26,8 @@ struct WeeklyCardLaunchGate {
         if isPending(version: version) { defaults.removeObject(forKey: pendingKey) }
     }
 
-    func recapYear(now: Date, timeZone: TimeZone) -> Int? {
-        // Other calendars count years differently, and the stored year has to mean the same after a switch.
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = timeZone
-        let today = calendar.dateComponents([.year, .month], from: now)
+    func recapYear(now: Date, calendar: Calendar) -> Int? {
+        let today = calendar.gregorian.dateComponents([.year, .month], from: now)
         guard let year = today.year, today.month == 1,
               defaults.integer(forKey: recapKey) < year - 1 else { return nil }
         return year - 1

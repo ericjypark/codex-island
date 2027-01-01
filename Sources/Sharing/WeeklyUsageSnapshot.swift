@@ -128,6 +128,19 @@ enum WeeklyCardPeriod: String, CaseIterable, Identifiable {
     }
 }
 
+extension Calendar {
+    /// Last year means January to December, and the year the recap remembers has to stay the same
+    /// after a switch to a calendar that counts years differently.
+    var gregorian: Calendar {
+        guard identifier != .gregorian else { return self }
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = timeZone
+        calendar.locale = locale
+        calendar.firstWeekday = firstWeekday
+        return calendar
+    }
+}
+
 struct WeeklyUsageSnapshot {
     struct Day: Identifiable {
         let date: Date
@@ -198,6 +211,7 @@ struct WeeklyUsageSnapshot {
         isDemo: Bool = false,
         hasPartialRecords: Bool = false
     ) -> WeeklyUsageSnapshot {
+        let calendar = period == .lastYear ? calendar.gregorian : calendar
         let earliestRecord = included.flatMap { buckets[$0] ?? [] }
             .filter { $0.tokens > 0 && $0.dayStart <= now }.map(\.dayStart).min()
         let interval = period.interval(now: now, calendar: calendar, earliestRecord: earliestRecord)
