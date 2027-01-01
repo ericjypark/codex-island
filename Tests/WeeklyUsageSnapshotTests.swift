@@ -357,6 +357,9 @@ struct WeeklyUsageSnapshotTests {
         let partial = WeeklyUsageSnapshot.make(buckets: partialBuckets, now: now, calendar: calendar)
         expect(partial.hasPartialPricing && partial.valueSuffix == "+" && partial.hasPricedUsage,
                "unpriced models produce an explicit lower-bound estimate")
+        let unread = WeeklyUsageSnapshot.make(buckets: pricedBuckets, now: now, calendar: calendar, hasPartialRecords: true)
+        expect(!unread.hasPartialPricing && unread.valueSuffix == "+" && priced.valueSuffix.isEmpty,
+               "records that could not be read mark the value as a lower bound too")
         expect(partial.valueMilestone?.label == "$1K", "unpriced tokens cannot inflate the earned milestone")
         expect(partial.tier(for: .apiValue) == .black && summary.tier(for: .apiValue) == .white,
                "unpriced tokens and legacy caches cannot inflate the money color tier")
