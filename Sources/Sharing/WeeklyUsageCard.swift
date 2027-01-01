@@ -464,7 +464,7 @@ struct WeeklyContributionChart: View {
 
     func draw(in context: inout GraphicsContext, size: CGSize) {
         // Unpriced days would vanish if this followed API value, so it always shows tokens.
-        let scale = TokenIntensityScale(values: snapshot.days.map(\.total))
+        let scale = UsageIntensityScale(values: snapshot.days.map(\.total))
         let columns = snapshot.contributionCell(at: snapshot.days.count - 1).column + 1
         let pitch = min((size.width + gap) / CGFloat(columns), (size.height - rail + gap) / 7)
         for (index, day) in snapshot.days.enumerated() {
