@@ -78,7 +78,7 @@ enum WeeklyCardTheme {
     private static func cobaltRange(for provider: IslandProvider) -> (quiet: SIMD3<Double>, full: SIMD3<Double>) {
         switch provider {
         case .claude: return (SIMD3(0.38, 0.21, 0.60), SIMD3(0.99, 0.66, 0.50))
-        case .codex: return (SIMD3(0.20, 0.30, 0.77), SIMD3(0.91, 0.93, 0.99))
+        case .codex: return (SIMD3(0.28, 0.39, 0.81), SIMD3(0.91, 0.93, 0.99))
         case .antigravity: return (SIMD3(0.36, 0.25, 0.82), SIMD3(0.86, 0.67, 0.98))
         case .grok: return (SIMD3(0.08, 0.36, 0.60), SIMD3(0.80, 0.95, 0.68))
         case .muse: return (SIMD3(0.06, 0.32, 0.78), SIMD3(0.38, 0.82, 0.98))

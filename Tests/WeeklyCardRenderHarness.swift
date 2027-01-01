@@ -144,7 +144,7 @@ struct WeeklyCardRenderHarness {
             let shades = try [0.24, 0.42, 0.62, 0.98].map { try channels(theme.shade(for: provider, strength: $0)) }
             let distance = zip(shades[0], emptyDay).reduce(0) { $0 + abs($1.0 - $1.1) }
             let lightness = shades.map { $0[0] * 0.2126 + $0[1] * 0.7152 + $0[2] * 0.0722 }
-            guard distance > 0.2, zip(lightness, lightness.dropFirst()).allSatisfy({ $0 < $1 }) else {
+            guard distance > 0.28, zip(lightness, lightness.dropFirst()).allSatisfy({ $0 < $1 }) else {
                 throw WeeklyCardExportError.renderingFailed
             }
         }
