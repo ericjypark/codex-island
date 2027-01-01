@@ -196,9 +196,8 @@ struct YearRecapScene: View, Animatable {
             .opacity(pose.card.insetBy(dx: -1, dy: -1).contains(pose.content) ? 1 : 0.002)
             .overlayPreferenceValue(YearRecapSlots.self) { slots in
                 GeometryReader { proxy in
-                    if pose.film.opacity > 0, pose.film.title > 0 {
+                    if !pose.whole, pose.film.title > 0 {
                         YearRecapFilm(pose: pose.film, card: card, slots: slots.mapValues { proxy[$0] }, cardScale: scale)
-                            .opacity(pose.film.opacity)
                             .clipShape(shape)
                     }
                 }

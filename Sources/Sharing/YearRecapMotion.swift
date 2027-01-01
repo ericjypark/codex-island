@@ -23,10 +23,10 @@ struct YearRecapLayout: Equatable {
                            width: size.width, height: size.height)
     }
 
-    /// The whole display and a little more, so the corners are covered before the drop has settled.
+    /// The whole display and more, so the color is still moving fast when it passes the edges.
     var stage: CGRect {
         CGRect(x: -screen.width / 2, y: 0, width: screen.width, height: screen.height)
-            .insetBy(dx: -screen.width * 0.06, dy: -screen.height * 0.06)
+            .insetBy(dx: -screen.width * 0.18, dy: -screen.height * 0.18)
     }
     var compactWidth: CGFloat { rest.width + 52 }
     var controlsCenter: CGFloat { card.maxY + Self.gap + Self.controlsHeight / 2 }
@@ -130,8 +130,9 @@ struct YearRecapPose: Equatable {
     var month = 0.0
     var controls = 0.0
     var film = YearRecapFilmPose()
-    /// What the card adds once it is whole, and whether it draws the rest itself.
+    /// What the card adds to the film once it has landed.
     var progress = 0.0
+    /// The card has taken the rest over from the film. Only on the way out, where the switch does not show.
     var whole = false
     /// The real island fades out and in only while the black over it is solid.
     var hidesIsland = false
@@ -143,7 +144,6 @@ struct YearRecapPose: Equatable {
 
 /// The part that plays across the whole screen.
 struct YearRecapFilmPose: Equatable {
-    var opacity = 1.0
     var title = 0.0
     /// The title moving from the middle of the screen to above the figures.
     var rise = 0.0
@@ -155,19 +155,17 @@ struct YearRecapFilmPose: Equatable {
 
 enum YearRecapMotion {
     static let drop = 1.25
-    static let pinch = drop + 0.34
+    static let pinch = drop + 0.42
     static let flood = pinch + 0.10
-    static let titleStart = flood + 0.72
+    static let titleStart = flood + 0.90
     static let yearStart = titleStart + 1.90
     static let sweepStart = yearStart + 1.20
-    static let sweepEnd = sweepStart + 7.5
-    static let compress = sweepEnd + 1.1
-    static let landed = compress + 1.0
+    static let sweepEnd = sweepStart + 8.2
+    static let compress = sweepEnd + 1.0
+    static let landed = compress + 1.15
     static let yearEnd = landed + 2.4
     static let openDuration = yearEnd + 1.3
     static let closeDuration = 0.96
-    /// When the card takes over drawing what the film has brought to it.
-    static let whole = compress + 1.6
     private static let caught = 0.28
     private static let rim: CGFloat = 10
 
@@ -180,44 +178,40 @@ enum YearRecapMotion {
         let swell = 6 * bump(time, 0.10, 0.40)
 
         // The drop hangs, then floods the screen. The second move starts before the first is over, so it never stops in the air.
-        let hang = spring(time - drop, response: 0.64, damping: 0.92)
+        let hang = glide(time - drop, 0.72)
+        let flooding = glide(time - flood, 1.10)
         let open = time - flood
         let tile = layout.tileFrame(x: (YearRecapLayout.wingInset - wings / 2) * (1 - gather))
         let hanging = mix(tile, layout.drop, hang)
-        let flooded = edges(width: mix(hanging.width, layout.stage.width, spring(open, response: 0.98, damping: 1)),
-                            middle: hanging.midX,
-                            top: mix(hanging.minY, layout.stage.minY, spring(open, response: 1.04, damping: 1)),
-                            bottom: mix(hanging.maxY, layout.stage.maxY, spring(open, response: 0.90, damping: 1)))
-        // The figures leave first and the edges close in behind them, so nothing is cut off on the way.
-        let folded = spring(time - compress - 0.06, response: 1.10, damping: 0.80)
+        let flooded = mix(hanging, layout.stage, zoom(flooding, layout.stage.width / layout.drop.width))
+        // The color and the figures shrink as one, so nothing is cut off on the way.
+        let folded = zoom(glide(time - compress, 1.4), layout.card.width / layout.stage.width)
         let played = ease(time, yearEnd - 0.30, yearEnd - 0.05)
 
         let card = mix(flooded, layout.card, folded)
         var pose = YearRecapPose(liquid: YearRecapLiquid(island: CGSize(width: wings, height: layout.rest.height + swell)),
-                                 card: card, content: folded > 1 ? card : layout.card)
+                                 card: card, content: layout.card)
         pose.mass = ease(time, 0, 0.12) * (1 - ease(time, yearEnd + 0.04, yearEnd + 0.22))
         let round = mix(4.5, layout.drop.width / 2, ease(time, drop, drop + 0.19))
-        pose.radius = mix(max(round, min(card.width, card.height) * 0.2 * ease(open, 0, 0.2)), 0, ease(open, 0.42, 0.80))
-            + 20 * ease(time, compress, compress + 0.4)
+        pose.radius = max(round, min(card.width, card.height) / 2 * ease(open, 0, 0.1)) * (1 - ease(flooding, 0.25, 1))
+            + 20 * card.width / layout.card.width * ease(time, compress, compress + 0.2)
         pose.rim = rim * ease(time, drop, drop + 0.10) * (1 - ease(open, 0.04, 0.30))
         if time > drop, pose.rim > 0 {
-            pose.wrap(neck: 90 * ease(time, drop, drop + 0.10) * (1 - ease(time, drop + 0.10, pinch)),
+            pose.wrap(neck: 90 * ease(time, drop, drop + 0.17) * (1 - ease(time, drop + 0.17, pinch)),
                       reach: 1 - ease(time, pinch, pinch + 0.12))
         }
         pose.logo = 1 - ease(open, 0.12, 0.50)
         pose.compact = spring(time - 0.22, response: 0.42, damping: 0.72)
         pose.shadow = ease(time, compress + 0.20, compress + 1.1)
         pose.year = pose.compact * (1 - clamp(2.5 * (gather - rebound))) * (1 - played)
-        pose.month = ease(time, yearStart + 0.45, yearStart + 0.9) * (1 - played)
+        pose.month = ease(time, yearStart + 0.65, yearStart + 1.1) * (1 - played)
         pose.controls = spring(time - yearEnd, response: 0.42, damping: 0.74)
-        pose.film = YearRecapFilmPose(opacity: 1 - ease(time, whole, whole + 0.15),
-                                      title: ease(time, titleStart, titleStart + 0.70),
-                                      rise: spring(time - yearStart, response: 0.80, damping: 0.92),
-                                      figures: ease(time, yearStart + 0.45, yearStart + 1.10),
+        pose.film = YearRecapFilmPose(title: ease(time, titleStart, titleStart + 0.70),
+                                      rise: glide(time - yearStart, 1.30),
+                                      figures: ease(time, yearStart + 0.65, yearStart + 1.35),
                                       sweep: sweep(time),
-                                      gather: spring(time - compress, response: 1.10, damping: 0.84))
+                                      gather: folded)
         pose.progress = clamp((time - landed) / (yearEnd - landed))
-        pose.whole = time >= whole
         pose.hidesIsland = time >= 0.12 && time < yearEnd - 0.20
         pose.backdrop = time >= drop + 0.10
         pose.islandInFront = time >= pinch
@@ -244,6 +238,8 @@ enum YearRecapMotion {
         pose.liquid.island = CGSize(
             width: mix(start.wings, layout.rest.width, ease(time, 0, 0.3)) + 40 * bump(time, 0.38, 0.72),
             height: mix(start.liquid.island.height, layout.rest.height, ease(time, 0, 0.2)))
+        // The film has been still for a while by now, and waking it up would stall the first frames.
+        pose.whole = start.film.gather == 1
         pose.cover = mix(start.cover, 1, ease(time, 0, 0.09))
         pose.logo = mix(start.logo, 1, ease(time, 0.05, 0.17))
         pose.compact = start.compact * leaving
@@ -258,15 +254,29 @@ enum YearRecapMotion {
         return pose
     }
 
-    /// How much of the year has played. Months pass at an even pace, then December slows down.
+    /// How much of the year has played. Gathers pace through January, then takes its time from autumn on.
     static func sweep(_ time: Double) -> Double {
-        let (rise, settle) = (0.08, 0.24)
+        let (rise, settle) = (0.12, 0.36)
         let position = clamp((time - sweepStart) / (sweepEnd - sweepStart))
         let pace = 1 / (1 - (rise + settle) / 2)
-        if position < rise { return pace * position * position / (2 * rise) }
+        func ramp(_ part: Double) -> Double { part * part * part * (1 - part / 2) }
+        if position < rise { return pace * rise * ramp(position / rise) }
         if position < 1 - settle { return pace * (position - rise / 2) }
-        return 1 - pace * (1 - position) * (1 - position) / (2 * settle)
+        return 1 - pace * settle * ramp((1 - position) / settle)
     }
+
+    /// For moves that nothing pushed. A spring is at full speed within a few frames, which feels
+    /// right under a finger but looks like a jolt here. This gathers speed first, then lands without overshooting.
+    static func glide(_ time: Double, _ duration: Double) -> Double {
+        let phase = 10 * time / duration
+        guard phase > 0 else { return 0 }
+        guard phase < 14 else { return 1 }
+        return 1 - exp(-phase) * (1 + phase + phase * phase / 2 + phase * phase * phase / 6)
+    }
+
+    /// Growing from 10 to 20 looks as fast as growing from 100 to 200, so an even zoom multiplies
+    /// the size rather than adding to it.
+    static func zoom(_ amount: Double, _ ratio: Double) -> Double { (pow(ratio, amount) - 1) / (ratio - 1) }
 
     static func spring(_ time: Double, response: Double, damping: Double) -> Double {
         guard time > 0 else { return 0 }

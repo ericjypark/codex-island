@@ -22,6 +22,7 @@ struct YearRecapMotionTests {
             check(layout, on: display.name, screen: display.screen)
         }
         checkSpring()
+        checkGlide()
         checkPace()
         checkRest()
         print("Year recap motion tests passed (\(assertions) assertions).")
@@ -39,12 +40,13 @@ struct YearRecapMotionTests {
         expect(finished.liquid == island && finished.mass == 0, "\(name): gives the island back once the year has played")
         expect(finished.card == layout.card && finished.content == layout.card && finished.radius == 20
                && finished.cover == 0 && finished.logo == 0, "\(name): the card settles in its place")
-        expect(finished.whole && finished.film.opacity == 0, "\(name): the card draws everything itself once it has settled")
+        expect(finished.film.gather == 1 && finished.film.sweep == 1 && finished.film.figures == 1, "\(name): the whole year ends up on the card")
         expect(finished.progress == 1 && finished.controls == 1 && finished.year == 0 && finished.month == 0,
                "\(name): ends on the finished card with its buttons")
         checkDrop(layout, name)
         checkFilm(layout, name)
         checkFlow(opening, layout, "\(name) opening")
+        expect(opening.allSatisfy { !$0.whole }, "\(name): nothing is swapped while the card stands still")
 
         for start in [0.05, 0.6, 1.2, YearRecapMotion.drop + 0.1, YearRecapMotion.pinch - 0.03, YearRecapMotion.pinch + 0.1,
                       YearRecapMotion.flood + 0.3, YearRecapMotion.titleStart + 0.5, YearRecapMotion.sweepStart + 3,
@@ -61,6 +63,7 @@ struct YearRecapMotionTests {
                    && zip(outline(closing[0], visible), outline(from, visible)).allSatisfy { abs($0 - $1) < 0.5 },
                    "\(name): closing at \(start)s continues from the current shape")
             checkFlow([from] + closing, layout, "\(name) closing at \(start)s")
+            expect(closing.allSatisfy { $0.whole == (start == YearRecapMotion.openDuration) }, "\(name): closing at \(start)s keeps the year in sight")
             expect(!end.hidesIsland && !end.backdrop, "\(name): closing at \(start)s leaves the island and the screen visible")
         }
 
@@ -82,7 +85,7 @@ struct YearRecapMotionTests {
 
     static func checkDrop(_ layout: YearRecapLayout, _ name: String) {
         let frame = 1.0 / 240
-        let fall = stride(from: YearRecapMotion.drop + 0.03, to: YearRecapMotion.drop + 0.5, by: frame).map { YearRecapMotion.opening($0, layout) }
+        let fall = stride(from: YearRecapMotion.drop + 0.03, to: YearRecapMotion.drop + 0.58, by: frame).map { YearRecapMotion.opening($0, layout) }
         let parted = fall.firstIndex { neck($0) == 0 } ?? 0
         expect(parted > 0 && fall[parted...].allSatisfy { neck($0) == 0 }, "\(name): the drop parts from the island once")
         expect(abs(Double(parted) * frame + 0.03 + YearRecapMotion.drop - YearRecapMotion.pinch) < 0.03,
@@ -92,7 +95,7 @@ struct YearRecapMotionTests {
                "\(name): the neck thins to a thread before it breaks, \(necks.suffix(24))")
         expect(fall[parted..<parted + 16].allSatisfy { $0.card.height < layout.drop.height * 1.2 && $0.radius >= $0.card.width / 2 },
                "\(name): the drop is round and free before it opens")
-        expect(zip(fall, fall.dropFirst()).prefix(Int(0.44 / frame)).allSatisfy { $1.card.maxY - $0.card.maxY > 0.2 },
+        expect(zip(fall, fall.dropFirst()).dropFirst(6).allSatisfy { $1.card.maxY - $0.card.maxY > 0.2 },
                "\(name): it keeps falling while it opens")
         for (index, pose) in fall.enumerated() where pose.rim > 0 {
             expect(pose.liquid.halfWidth(at: pose.card.midY) >= pose.card.width / 2, "\(name): black wraps the drop, frame \(index)")
@@ -114,7 +117,7 @@ struct YearRecapMotionTests {
             let (before, after) = pair
             let moved = [before.card.minY - after.card.minY, before.card.maxY - after.card.maxY, before.card.width - after.card.width,
                          before.wings - after.wings, before.liquid.island.height - after.liquid.island.height].map(abs).max() ?? 0
-            expect(moved < layout.screen.width * 0.08, "\(name): moves without a jump, frame \(index) moved \(moved)")
+            expect(moved < layout.stage.width * 0.08, "\(name): moves without a jump, frame \(index) moved \(moved)")
             expect(abs(before.rim - after.rim) < 2 && abs(before.radius - after.radius) < 14
                    && (before.liquid.drop == nil || after.liquid.drop == nil || abs(before.liquid.pull - after.liquid.pull) < 16),
                    "\(name): the liquid changes without a jump, frame \(index)")
@@ -136,14 +139,14 @@ struct YearRecapMotionTests {
                && film.days.minX > 40 && film.flow.minX == film.days.minX && film.flow.width == film.days.width,
                "\(name): the year fits the screen with nothing on top of anything else")
         let stage = CGRect(x: film.days.minX - layout.screen.width / 2, y: title, width: film.days.width, height: film.days.maxY - title)
-        for time in stride(from: YearRecapMotion.compress, through: YearRecapMotion.whole, by: 1.0 / 120) {
+        for time in stride(from: YearRecapMotion.compress, through: YearRecapMotion.yearEnd, by: 1.0 / 120) {
             let pose = YearRecapMotion.opening(time, layout)
             let year = YearRecapMotion.mix(stage, pose.content.insetBy(dx: 36, dy: 32), pose.film.gather)
             expect(pose.card.contains(year), "\(name): the closing edges never cut into the year, \(pose.card) \(year) at \(time)s")
         }
-        let taken = YearRecapMotion.opening(YearRecapMotion.whole, layout)
-        expect(abs(taken.film.gather - 1) < 0.002 && abs(taken.card.width - layout.card.width) < 2,
-               "\(name): everything is in place when the card takes over")
+        let fold = stride(from: YearRecapMotion.compress, through: YearRecapMotion.openDuration, by: 1.0 / 120)
+            .map { YearRecapMotion.opening($0, layout).card.width }
+        expect(zip(fold, fold.dropFirst()).allSatisfy { $1 <= $0 + 0.001 }, "\(name): the card never shrinks too far and grows back")
     }
 
     static func checkPace() {
@@ -166,6 +169,35 @@ struct YearRecapMotionTests {
         let end = WeeklyCardReveal.done
         expect([end.figures, end.seal, end.detail, end.providers, end.footer].allSatisfy { $0 == 1 } && abs(end.stamp - 1) < 0.0001,
                "the finished card shows everything")
+    }
+
+    static func checkGlide() {
+        let frame = 1.0 / 60
+        let moves: [(name: String, start: Double, shown: (YearRecapPose) -> Double)] = [
+            ("flood", YearRecapMotion.flood, { $0.card.width }), ("title", YearRecapMotion.yearStart, { $0.film.rise }),
+            ("fold", YearRecapMotion.compress, { $0.card.width })
+        ]
+        let layout = YearRecapLayout(rest: CGSize(width: 261, height: 32), notch: CGSize(width: 185, height: 32),
+                                     screen: CGSize(width: 1728, height: 1117), card: CGSize(width: 540, height: 675))
+        for move in moves {
+            let shown = stride(from: move.start, through: move.start + 1.5, by: frame).map { move.shown(YearRecapMotion.opening($0, layout)) }
+            let speeds = zip(shown, shown.dropFirst()).map { abs($1 - $0) }
+            let top = speeds.max() ?? 0
+            let peak = speeds.firstIndex(of: top) ?? 0
+            expect(speeds.prefix(3).allSatisfy { $0 < top * 0.2 } && peak > 12, "the \(move.name) gathers speed before it is fast, \(speeds.prefix(6))")
+            expect(zip(speeds, speeds.dropFirst()).allSatisfy { abs($1 - $0) < top * 0.16 }, "the \(move.name) never changes speed abruptly")
+            // The drop is still slowing down when the flood begins.
+            let (rising, falling) = (speeds[..<peak].filter { $0 > top * 0.05 }, speeds[peak...])
+            expect(rising == rising.sorted() && zip(falling, falling.dropFirst()).allSatisfy { $1 <= $0 + 0.0001 },
+                   "the \(move.name) speeds up once and slows down once")
+        }
+        expect(YearRecapMotion.glide(-1, 1) == 0 && YearRecapMotion.glide(2, 1) == 1 && YearRecapMotion.glide(1.3999, 1) > 0.999,
+               "a glide starts at 0 and has no visible step when it settles")
+        for ratio in [0.3, 28] {
+            expect(YearRecapMotion.zoom(0, ratio) == 0 && YearRecapMotion.zoom(1, ratio) == 1, "a zoom is exact at both ends")
+        }
+        let halfway = 1 + (16 - 1) * YearRecapMotion.zoom(0.5, 16)
+        expect(abs(halfway - 4) < 0.0001, "halfway through a zoom to 16 times the size it is 4 times the size, \(halfway)")
     }
 
     static func checkSpring() {

@@ -1,10 +1,11 @@
 import Foundation
 
-/// What is still missing from the year card while the recap plays. The title, the total and
-/// both charts arrive whole from the recap, and the rest follows one thing at a time.
+/// What is still missing from the year card while the recap plays. The recap draws the title, the
+/// total and both charts over it, and the rest follows one thing at a time.
 struct WeeklyCardReveal: Equatable {
     static let done = Self(progress: 1, whole: true)
     let progress: Double
+    /// Whether the card draws the title, the total and the charts itself.
     let whole: Bool
 
     // Not fully hidden, for the same reason as in `materialized`.

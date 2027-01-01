@@ -34,6 +34,7 @@ struct YearRecapFilm: View {
             // Drawn from the start, because the first drawing is slow and nothing moves yet.
             var figures = context
             figures.opacity = max(pose.figures, 0.002)
+            figures.translateBy(x: 0, y: size.height * 0.04 * (1 - pose.figures))
             drawChart(in: figures, from: stage.flow, to: flow) {
                 WeeklyValueFlow(snapshot: card.snapshot, theme: card.theme, metric: card.metric, sweep: pose.sweep).draw(in: &$0, size: $1)
             }
@@ -61,7 +62,7 @@ struct YearRecapFilm: View {
         let large = min(size.width * 0.62 / natural.width, size.height * 0.16 / natural.height)
         let middle = Placement(x: (size.width - natural.width * large) / 2, y: size.height * 0.48, scale: large)
         let above = Placement(x: stage.days.minX, y: stage.titleMiddle, scale: stage.titleHeight / natural.height)
-        let place = middle.mixed(with: above, pose.rise)
+        let place = middle.mixed(with: above, YearRecapMotion.zoom(pose.rise, above.scale / large))
             .mixed(with: Placement(slot, natural: natural, scale: cardScale), pose.gather)
         var context = context
         context.opacity = pose.title
