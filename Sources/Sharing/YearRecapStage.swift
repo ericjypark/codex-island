@@ -148,20 +148,24 @@ struct YearRecapScene: View, Animatable {
                 // A fully clear window would let clicks through to whatever is behind it.
                 Color.black.opacity(0.01)
                     .onTapGesture { if openClock >= YearRecapMotion.yearEnd { onDismiss() } }
+                YearRecapLiquidShape(liquid: pose.liquid).fill(.black)
+                    .opacity(pose.mass)
+                surface(pose, in: geometry.size)
                 ZStack {
-                    YearRecapLiquidShape(liquid: pose.liquid).fill(.black)
+                    // The screen fills with color behind the island, not over it.
+                    if pose.islandInFront {
+                        YearRecapLiquidShape(liquid: YearRecapLiquid(island: pose.liquid.island)).fill(.black)
+                    }
                     Text(snapshot.dateText(snapshot.interval.start, format: "yyyy"))
                         .materialized(pose.year)
                         .position(x: center + pose.wings / 2 - YearRecapLayout.wingInset, y: layout.notch.height / 2)
-                    YearRecapMonthReel(position: WeeklyCardReveal(progress: pose.progress).sweep * 12)
+                    YearRecapMonthReel(position: pose.film.sweep * 12)
                         .materialized(pose.month)
                         .position(x: center - pose.wings / 2 + YearRecapLayout.wingInset, y: layout.notch.height / 2)
                 }
                 .font(Typography.bodyNumber)
                 .foregroundStyle(.white)
                 .opacity(pose.mass)
-                card(pose)
-                    .position(x: center + pose.card.midX, y: pose.card.midY)
                 controls
                     .materialized(pose.controls)
                     .allowsHitTesting(pose.controls > 0.5)
@@ -175,29 +179,44 @@ struct YearRecapScene: View, Animatable {
         .onChange(of: pose.backdrop, perform: showBackdrop)
     }
 
-    private func card(_ pose: YearRecapPose) -> some View {
-        let scale = pose.card.width / WeeklyCardFormat.feed.size.width
-        let theme = snapshot.tier(for: metric, quote: quote).theme
-        let shape = RoundedRectangle(cornerRadius: pose.radius, style: .continuous)
-        return YearRecapCard(progress: pose.progress, snapshot: snapshot, metric: metric, quote: quote)
+    /// The colored surface and everything on it, laid out over the whole screen.
+    private func surface(_ pose: YearRecapPose, in size: CGSize) -> some View {
+        let card = WeeklyUsageCard(snapshot: snapshot, format: .feed, metric: metric, quote: quote,
+                                   reveal: WeeklyCardReveal(progress: pose.progress, whole: pose.whole))
+        let scale = pose.content.width / WeeklyCardFormat.feed.size.width
+        let logo = pose.card.width * 0.55
+        let center = CGPoint(x: size.width / 2 + pose.card.midX, y: pose.card.midY)
+        let shape = YearRecapSurface(frame: pose.card, radius: pose.radius)
+        return YearRecapCard(card: card)
             .equatable()
+            .clipShape(RoundedRectangle(cornerRadius: max(0, pose.radius) / scale, style: .continuous))
             .scaleEffect(scale)
-            .frame(width: pose.card.width, height: pose.card.height)
-            .overlay {
-                theme.background.opacity(pose.cover)
-                WeeklyCardBrandMark().foregroundStyle(theme.foreground).frame(width: 300, height: 300)
-                    .scaleEffect(scale)
-                    .frame(width: pose.card.width, height: pose.card.height)
-                    .materialized(pose.logo)
+            .position(x: size.width / 2 + pose.content.midX, y: pose.content.midY)
+            // Drawn ahead of time rather than clipped away, or its first drawing would stall the flood.
+            .opacity(pose.card.insetBy(dx: -1, dy: -1).contains(pose.content) ? 1 : 0.002)
+            .overlayPreferenceValue(YearRecapSlots.self) { slots in
+                GeometryReader { proxy in
+                    if pose.film.opacity > 0, pose.film.title > 0 {
+                        YearRecapFilm(pose: pose.film, card: card, slots: slots.mapValues { proxy[$0] }, cardScale: scale)
+                            .opacity(pose.film.opacity)
+                            .clipShape(shape)
+                    }
+                }
             }
-            .clipShape(shape)
+            .overlay {
+                shape.fill(card.theme.background).opacity(pose.cover)
+                WeeklyCardBrandMark().foregroundStyle(card.theme.foreground)
+                    .frame(width: logo, height: logo)
+                    .materialized(pose.logo)
+                    .position(center)
+            }
             .background {
-                // Shadows of a plain shape, so they are not redrawn while the year plays.
-                shape.fill(theme.background)
-                    .shadow(color: theme.background.opacity(0.55 * pose.shadow), radius: 60)
+                // Shadows of a plain shape, so they are not redrawn while the card fills in.
+                shape.fill(card.theme.background)
+                    .shadow(color: card.theme.background.opacity(0.55 * pose.shadow), radius: 60)
                     .shadow(color: .black.opacity(0.35 * pose.shadow), radius: 24, y: 16)
             }
-            .materialized(pose.compact)
+            .materialized(pose.compact, anchor: UnitPoint(x: center.x / size.width, y: center.y / size.height))
     }
 
     private var controls: some View {
@@ -223,6 +242,15 @@ struct YearRecapScene: View, Animatable {
         }
         .font(.system(size: 13, weight: .medium))
         .buttonStyle(PressableButtonStyle(scale: 0.97))
+    }
+}
+
+struct YearRecapSurface: Shape {
+    let frame: CGRect
+    let radius: CGFloat
+
+    func path(in rect: CGRect) -> Path {
+        RoundedRectangle(cornerRadius: max(0, radius), style: .continuous).path(in: frame.offsetBy(dx: rect.midX, dy: 0))
     }
 }
 
@@ -263,16 +291,10 @@ private struct YearRecapMonthReel: View {
 }
 
 private struct YearRecapCard: View, Equatable {
-    let progress: Double
-    let snapshot: WeeklyUsageSnapshot
-    let metric: WeeklyCardMetric
-    let quote: CurrencyQuote
+    let card: WeeklyUsageCard
 
-    // The rest never changes while the recap is up, so the card is only redrawn as the year plays.
-    nonisolated static func == (left: Self, right: Self) -> Bool { left.progress == right.progress }
+    // The rest never changes while the recap is up, so the card is only redrawn as it fills in.
+    nonisolated static func == (left: Self, right: Self) -> Bool { left.card.reveal == right.card.reveal }
 
-    var body: some View {
-        WeeklyUsageCard(snapshot: snapshot, format: .feed, metric: metric, quote: quote,
-                        reveal: WeeklyCardReveal(progress: progress))
-    }
+    var body: some View { card }
 }

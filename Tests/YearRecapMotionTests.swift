@@ -23,6 +23,7 @@ struct YearRecapMotionTests {
         }
         checkSpring()
         checkPace()
+        checkRest()
         print("Year recap motion tests passed (\(assertions) assertions).")
     }
 
@@ -36,15 +37,18 @@ struct YearRecapMotionTests {
         expect(island.halfWidth(at: layout.rest.height) > 0 && island.halfWidth(at: layout.rest.height + 0.5) == 0
                && abs(island.halfWidth(at: 0) - layout.rest.width / 2) < 0.1, "\(name): the black covers the island to the pixel")
         expect(finished.liquid == island && finished.mass == 0, "\(name): gives the island back once the year has played")
-        expect(finished.card == layout.card && finished.radius == 20 && finished.cover == 0 && finished.logo == 0,
-               "\(name): the card settles in its place")
+        expect(finished.card == layout.card && finished.content == layout.card && finished.radius == 20
+               && finished.cover == 0 && finished.logo == 0, "\(name): the card settles in its place")
+        expect(finished.whole && finished.film.opacity == 0, "\(name): the card draws everything itself once it has settled")
         expect(finished.progress == 1 && finished.controls == 1 && finished.year == 0 && finished.month == 0,
                "\(name): ends on the finished card with its buttons")
         checkDrop(layout, name)
+        checkFilm(layout, name)
         checkFlow(opening, layout, "\(name) opening")
 
-        for start in [0.05, 0.6, 1.2, YearRecapMotion.drop + 0.1, YearRecapMotion.pinch - 0.03, YearRecapMotion.pinch + 0.1, 3,
-                      YearRecapMotion.openDuration] {
+        for start in [0.05, 0.6, 1.2, YearRecapMotion.drop + 0.1, YearRecapMotion.pinch - 0.03, YearRecapMotion.pinch + 0.1,
+                      YearRecapMotion.flood + 0.3, YearRecapMotion.titleStart + 0.5, YearRecapMotion.sweepStart + 3,
+                      YearRecapMotion.compress + 0.3, YearRecapMotion.openDuration] {
             let from = YearRecapMotion.opening(start, layout)
             let closing = stride(from: 0, to: YearRecapMotion.closeDuration, by: frame).map {
                 YearRecapMotion.closing($0, from: from, layout)
@@ -110,31 +114,58 @@ struct YearRecapMotionTests {
             let (before, after) = pair
             let moved = [before.card.minY - after.card.minY, before.card.maxY - after.card.maxY, before.card.width - after.card.width,
                          before.wings - after.wings, before.liquid.island.height - after.liquid.island.height].map(abs).max() ?? 0
-            expect(moved < 48, "\(name): moves without a jump, frame \(index) moved \(moved)")
-            expect(abs(before.rim - after.rim) < 2 && abs(before.radius - after.radius) < 6
+            expect(moved < layout.screen.width * 0.08, "\(name): moves without a jump, frame \(index) moved \(moved)")
+            expect(abs(before.rim - after.rim) < 2 && abs(before.radius - after.radius) < 14
                    && (before.liquid.drop == nil || after.liquid.drop == nil || abs(before.liquid.pull - after.liquid.pull) < 16),
                    "\(name): the liquid changes without a jump, frame \(index)")
         }
     }
 
+    static func checkFilm(_ layout: YearRecapLayout, _ name: String) {
+        let screen = CGRect(x: -layout.screen.width / 2, y: 0, width: layout.screen.width, height: layout.screen.height)
+        for time in stride(from: YearRecapMotion.titleStart, through: YearRecapMotion.compress, by: 1.0 / 30) {
+            let pose = YearRecapMotion.opening(time, layout)
+            let corner = pose.radius * 0.3
+            expect(pose.card.insetBy(dx: corner, dy: corner).contains(screen) && pose.islandInFront, "\(name): the color fills the screen behind the island at \(time)s")
+        }
+        // On the card the year sits inside 36 pt margins.
+        let film = YearRecapFilmLayout(screen: layout.screen, days: CGSize(width: 468, height: 79))
+        let title = film.titleMiddle - film.titleHeight / 2
+        expect(title > layout.notch.height + 20 && film.titleMiddle + film.titleHeight / 2 <= film.headlineMiddle - film.headlineSize.height * 0.3
+               && film.flow.maxY < film.days.minY && film.days.maxY < layout.screen.height - 20 && film.flow.height > layout.screen.height * 0.3
+               && film.days.minX > 40 && film.flow.minX == film.days.minX && film.flow.width == film.days.width,
+               "\(name): the year fits the screen with nothing on top of anything else")
+        let stage = CGRect(x: film.days.minX - layout.screen.width / 2, y: title, width: film.days.width, height: film.days.maxY - title)
+        for time in stride(from: YearRecapMotion.compress, through: YearRecapMotion.whole, by: 1.0 / 120) {
+            let pose = YearRecapMotion.opening(time, layout)
+            let year = YearRecapMotion.mix(stage, pose.content.insetBy(dx: 36, dy: 32), pose.film.gather)
+            expect(pose.card.contains(year), "\(name): the closing edges never cut into the year, \(pose.card) \(year) at \(time)s")
+        }
+        let taken = YearRecapMotion.opening(YearRecapMotion.whole, layout)
+        expect(abs(taken.film.gather - 1) < 0.002 && abs(taken.card.width - layout.card.width) < 2,
+               "\(name): everything is in place when the card takes over")
+    }
+
     static func checkPace() {
         let frame = 1.0 / 120
-        let year = stride(from: 0, through: YearRecapMotion.yearDuration, by: frame).map {
-            WeeklyCardReveal(progress: $0 / YearRecapMotion.yearDuration)
-        }
-        func seconds(_ matches: (WeeklyCardReveal) -> Bool) -> Double { Double(year.filter(matches).count) * frame }
+        let year = stride(from: YearRecapMotion.sweepStart, through: YearRecapMotion.sweepEnd, by: frame).map(YearRecapMotion.sweep)
         for month in 0..<12 {
-            let shown = seconds { $0.sweep > 0 && $0.sweep < 1 && Int($0.sweep * 12) == month }
+            let shown = Double(year.filter { $0 < 1 && Int($0 * 12) == month }.count) * frame
             expect(shown > 0.45, "month \(month + 1) is on screen long enough to take in, \(shown)s")
         }
-        expect(zip(year, year.dropFirst()).allSatisfy { $0.sweep <= $1.sweep && $1.sweep - $0.sweep < 0.002 }, "the year never jumps")
-        expect(seconds { $0.header == 1 && $0.sweep == 0 } > 0.5, "the title can be read before the year starts")
-        expect(seconds { $0.sweep == 1 && $0.seal == 0 } > 0.6, "the total stands alone before anything else appears")
-        expect(seconds { $0.detail > 0 && $0.seal < 1 } == 0 && seconds { $0.providers > 0 && $0.detail < 1 } == 0
-               && seconds { $0.footer > 0 && $0.providers < 1 } == 0, "the rest appears one thing at a time")
+        expect(year.first == 0 && year.last! > 0.9999 && zip(year, year.dropFirst()).allSatisfy { $0 <= $1 && $1 - $0 < 0.002 }, "the year never jumps")
+        expect(YearRecapMotion.yearStart - YearRecapMotion.titleStart - 0.7 > 1, "the title can be read before the year starts")
+        expect(YearRecapMotion.compress - YearRecapMotion.sweepEnd >= 1, "the total stands still before everything folds into the card")
+    }
+
+    static func checkRest() {
+        let steps = stride(from: 0.0, through: 1, by: 0.01).map { WeeklyCardReveal(progress: $0, whole: true) }
+        func start(_ part: (WeeklyCardReveal) -> Double) -> Int { steps.firstIndex { part($0) > 0 } ?? 0 }
+        let starts = [start(\.seal), start(\.detail), start(\.providers), start(\.footer)]
+        expect(zip(starts, starts.dropFirst()).allSatisfy { $1 - $0 > 15 }, "the rest appears one thing at a time, \(starts)")
         let end = WeeklyCardReveal.done
-        expect([end.header, end.charts, end.sweep, end.seal, end.detail, end.providers, end.footer].allSatisfy { $0 == 1 }
-               && abs(end.stamp - 1) < 0.0001, "the finished card shows everything")
+        expect([end.figures, end.seal, end.detail, end.providers, end.footer].allSatisfy { $0 == 1 } && abs(end.stamp - 1) < 0.0001,
+               "the finished card shows everything")
     }
 
     static func checkSpring() {

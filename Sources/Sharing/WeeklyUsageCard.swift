@@ -4,8 +4,8 @@ import AppKit
 extension View {
     /// Content comes into focus where it stands, the way the Dynamic Island swaps its contents.
     /// Never fully hidden, because a first drawing is slow and would stall the motion halfway.
-    func materialized(_ amount: Double) -> some View {
-        scaleEffect(0.88 + 0.12 * amount)
+    func materialized(_ amount: Double, anchor: UnitPoint = .center) -> some View {
+        scaleEffect(0.88 + 0.12 * amount, anchor: anchor)
             .blur(radius: amount > 0 ? 8 * max(0, 1 - amount) : 0)
             .opacity(max(amount, 0.002))
     }
@@ -20,7 +20,7 @@ struct WeeklyUsageCard: View {
     var reveal = WeeklyCardReveal.done
 
     private var tier: WeeklyCardTier { snapshot.tier(for: metric, quote: quote) }
-    private var theme: WeeklyCardTheme { tier.theme }
+    var theme: WeeklyCardTheme { tier.theme }
     private var compact: Bool { format == .square || (format == .feed && snapshot.showsContributions) }
     private var showsFlow: Bool { format != .square || !snapshot.showsContributions }
     // On other cards the seal squeezes the title to this scale; the year card has room, so it asks for it.
@@ -35,9 +35,21 @@ struct WeeklyUsageCard: View {
         case .story: return .yearStory
         }
     }
-    private var tokens: (value: String, unit: String) {
-        WeeklyUsageSnapshot.compactTokens(reveal.sweep < 1
-            ? Int(snapshot.cumulativeTotal(through: reveal.sweep, metric: .tokens)) : snapshot.totalTokens)
+    /// The headline number with this much of the period played, in pieces set side by side.
+    func headline(through sweep: Double = 1) -> [Text] {
+        guard metric == .tokens else { return [money(through: sweep)] }
+        let tokens = WeeklyUsageSnapshot.compactTokens(sweep < 1
+            ? Int(snapshot.cumulativeTotal(through: sweep, metric: .tokens)) : snapshot.totalTokens)
+        let font = Font.system(size: compact ? 94 : 112, weight: .regular, design: .rounded)
+        return [Text(tokens.value).font(font).tracking(-3),
+                Text(tokens.unit).font(font).tracking(-2).foregroundColor(theme.secondary)]
+    }
+    static let headlineSpacing: CGFloat = 4
+
+    var title: Text {
+        Text(metric == .apiValue && quote.currency == .usd ? snapshot.valueHeadline : snapshot.tokenHeadline)
+            .font(.system(size: (compact ? 32 : 36) * titleScale, weight: .medium))
+            .tracking(-1.1)
     }
 
     var body: some View {
@@ -53,20 +65,20 @@ struct WeeklyUsageCard: View {
             }
             .font(.system(size: 12, weight: .medium))
             .foregroundStyle(theme.secondary)
-            .materialized(reveal.header)
+            .materialized(reveal.detail)
 
             heading
                 .padding(.top, spacing.heading)
 
             VStack(spacing: 8) {
                 if showsFlow {
-                    WeeklyValueFlow(snapshot: snapshot, theme: theme, metric: metric, sweep: reveal.sweep)
+                    WeeklyValueFlow(snapshot: snapshot, theme: theme, metric: metric)
+                        .opacity(reveal.figures)
                 }
                 if snapshot.showsContributions {
-                    WeeklyContributionChart(snapshot: snapshot, theme: theme, sweep: reveal.sweep)
+                    WeeklyContributionChart(snapshot: snapshot, theme: theme, reveal: reveal)
                 }
             }
-                .materialized(reveal.charts)
                 .frame(maxHeight: .infinity)
                 .padding(.top, spacing.chartTop)
                 .padding(.bottom, spacing.chartBottom)
@@ -98,14 +110,13 @@ struct WeeklyUsageCard: View {
     private var heading: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .center, spacing: 14) {
-                Text(metric == .apiValue && quote.currency == .usd ? snapshot.valueHeadline : snapshot.tokenHeadline)
-                    .font(.system(size: (compact ? 32 : 36) * titleScale, weight: .medium))
-                    .tracking(-1.1)
+                title
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
                     .fixedSize(horizontal: false, vertical: snapshot.showsContributions)
+                    .recapSlot(.title)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .materialized(reveal.header)
+                    .opacity(reveal.figures)
                 if metric == .apiValue, let milestone = snapshot.valueMilestone(for: quote) {
                     WeeklyMilestoneSeal(label: milestone.label(in: quote.currency, locale: quote.locale), theme: theme, compact: compact)
                         .scaleEffect(reveal.stamp)
@@ -114,8 +125,11 @@ struct WeeklyUsageCard: View {
             }
 
             if metric == .apiValue {
-                moneyHeadline
-                    .materialized(reveal.charts)
+                headline()[0]
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.42)
+                    .recapSlot(.headline)
+                    .opacity(reveal.figures)
                     .frame(height: compact ? 82 : 126, alignment: .leading)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.top, compact ? 2 : 8)
@@ -131,15 +145,14 @@ struct WeeklyUsageCard: View {
                         .padding(.bottom, compact ? 8 : 18)
                 }
             } else {
-                HStack(alignment: .firstTextBaseline, spacing: 4) {
-                    Text(tokens.value).tracking(-3)
-                    Text(tokens.unit).tracking(-2).foregroundStyle(theme.secondary)
+                HStack(alignment: .firstTextBaseline, spacing: Self.headlineSpacing) {
+                    ForEach(Array(headline().enumerated()), id: \.offset) { $0.element }
                 }
-                .font(.system(size: compact ? 94 : 112, weight: .regular, design: .rounded))
                 .lineLimit(1)
                 .minimumScaleFactor(0.5)
+                .recapSlot(.headline)
                 .padding(.vertical, compact ? 0 : 2)
-                .materialized(reveal.charts)
+                .opacity(reveal.figures)
             }
 
             HStack(spacing: 0) {
@@ -155,9 +168,9 @@ struct WeeklyUsageCard: View {
         }
     }
 
-    private var moneyHeadline: some View {
-        var amount = quote.attributed(usd: reveal.sweep < 1
-            ? snapshot.cumulativeTotal(through: reveal.sweep, metric: .apiValue) : snapshot.totalDollars)
+    private func money(through sweep: Double) -> Text {
+        var amount = quote.attributed(usd: sweep < 1
+            ? snapshot.cumulativeTotal(through: sweep, metric: .apiValue) : snapshot.totalDollars)
         for run in Array(amount.runs) {
             let isInteger = run.numberPart == .integer || run.numberSymbol == .groupingSeparator
             let isCurrency = run.numberSymbol == .currency || String(amount[run.range].characters) == "<"
@@ -170,8 +183,6 @@ struct WeeklyUsageCard: View {
         suffix.font = .system(size: compact ? 34 : 40, weight: .regular, design: .rounded)
         suffix.foregroundColor = theme.secondary
         return Text(amount + suffix)
-        .lineLimit(1)
-        .minimumScaleFactor(0.42)
     }
 
     private var providerLegend: some View {
@@ -306,11 +317,11 @@ struct WeeklyCardBrandMark: View {
     }
 }
 
-private struct WeeklyValueFlow: View {
+struct WeeklyValueFlow: View {
     let snapshot: WeeklyUsageSnapshot
     let theme: WeeklyCardTheme
     let metric: WeeklyCardMetric
-    let sweep: Double
+    var sweep = 1.0
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -324,11 +335,12 @@ private struct WeeklyValueFlow: View {
                 .foregroundStyle(theme.secondary)
             }
             Canvas { context, size in draw(in: &context, size: size) }
+                .recapSlot(.flow)
         }
         .accessibilityHidden(true)
     }
 
-    private func draw(in context: inout GraphicsContext, size: CGSize) {
+    func draw(in context: inout GraphicsContext, size: CGSize) {
         // The contribution chart below supplies the month axis and spans the full width.
         let sharesAxis = snapshot.showsContributions
         let baseline = max(16, size.height - (sharesAxis ? 1 : 24))
@@ -418,10 +430,11 @@ private struct WeeklyValueFlow: View {
     }
 }
 
-private struct WeeklyContributionChart: View {
+struct WeeklyContributionChart: View {
     let snapshot: WeeklyUsageSnapshot
     let theme: WeeklyCardTheme
-    let sweep: Double
+    var sweep = 1.0
+    var reveal = WeeklyCardReveal.done
     private let rail: CGFloat = 17
     private let gap: CGFloat = 1.8
 
@@ -429,6 +442,8 @@ private struct WeeklyContributionChart: View {
         VStack(alignment: .leading, spacing: 7) {
             Canvas { context, size in draw(in: &context, size: size) }
                 .frame(height: 79)
+                .recapSlot(.days)
+                .opacity(reveal.figures)
             HStack(spacing: 3) {
                 Text("Daily tokens")
                 Spacer()
@@ -442,11 +457,12 @@ private struct WeeklyContributionChart: View {
             }
             .font(.system(size: 10, weight: .medium))
             .foregroundStyle(theme.secondary)
+            .materialized(reveal.detail)
         }
         .accessibilityHidden(true)
     }
 
-    private func draw(in context: inout GraphicsContext, size: CGSize) {
+    func draw(in context: inout GraphicsContext, size: CGSize) {
         // Unpriced days would vanish if this followed API value, so it always shows tokens.
         let scale = TokenIntensityScale(values: snapshot.days.map(\.total))
         let columns = snapshot.contributionCell(at: snapshot.days.count - 1).column + 1
