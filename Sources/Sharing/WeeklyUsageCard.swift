@@ -12,6 +12,18 @@ struct WeeklyUsageCard: View {
     private var theme: WeeklyCardTheme { tier.theme }
     private var compact: Bool { format == .square || (format == .feed && snapshot.showsContributions) }
     private var showsFlow: Bool { format != .square || !snapshot.showsContributions }
+    // On other cards the seal squeezes the title to this scale; the year card has room, so it asks for it.
+    private var titleScale: CGFloat {
+        snapshot.showsContributions && metric == .apiValue && snapshot.valueMilestone(for: quote) != nil ? 0.7 : 1
+    }
+    private var spacing: WeeklyCardSpacing {
+        guard snapshot.showsContributions else { return compact ? .compact : .regular }
+        switch format {
+        case .square: return .yearSquare
+        case .feed: return .yearFeed
+        case .story: return .yearStory
+        }
+    }
     private var tokens: (value: String, unit: String) {
         WeeklyUsageSnapshot.compactTokens(snapshot.totalTokens)
     }
@@ -31,7 +43,7 @@ struct WeeklyUsageCard: View {
             .foregroundStyle(theme.secondary)
 
             heading
-                .padding(.top, compact ? 12 : 26)
+                .padding(.top, spacing.heading)
 
             VStack(spacing: 8) {
                 if showsFlow {
@@ -42,11 +54,11 @@ struct WeeklyUsageCard: View {
                 }
             }
                 .frame(maxHeight: .infinity)
-                .padding(.top, compact ? 14 : 28)
-                .padding(.bottom, compact ? 14 : 24)
+                .padding(.top, spacing.chartTop)
+                .padding(.bottom, spacing.chartBottom)
 
             providerLegend
-            if metric == .apiValue {
+            if metric == .apiValue && !snapshot.showsContributions {
                 Text(quote.currency == .usd ? "API-rate estimate, not a bill."
                      : "Converted from USD · API-rate estimate, not a bill.")
                     .font(.system(size: 10, weight: .medium))
@@ -55,7 +67,7 @@ struct WeeklyUsageCard: View {
             }
 
             footer
-                .padding(.top, compact ? 14 : 24)
+                .padding(.top, spacing.footer)
         }
         .padding(.horizontal, 36)
         .padding(.vertical, format == .story ? 88 : 32)
@@ -71,10 +83,11 @@ struct WeeklyUsageCard: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .center, spacing: 14) {
                 Text(metric == .apiValue && quote.currency == .usd ? snapshot.valueHeadline : snapshot.tokenHeadline)
-                    .font(.system(size: compact ? 32 : 36, weight: .medium))
+                    .font(.system(size: (compact ? 32 : 36) * titleScale, weight: .medium))
                     .tracking(-1.1)
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
+                    .fixedSize(horizontal: false, vertical: snapshot.showsContributions)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 if metric == .apiValue, let milestone = snapshot.valueMilestone(for: quote) {
                     WeeklyMilestoneSeal(label: milestone.label(in: quote.currency, locale: quote.locale), theme: theme, compact: compact)
@@ -86,15 +99,17 @@ struct WeeklyUsageCard: View {
                     .frame(height: compact ? 82 : 126, alignment: .leading)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.top, compact ? 2 : 8)
-                HStack(alignment: .firstTextBaseline) {
-                    Text("\(snapshot.hasPartialPricing ? "Known API value" : "API value") · \(quote.currency.rawValue)")
-                        .foregroundStyle(theme.secondary)
-                    Spacer(minLength: 8)
-                    Text(snapshot.valueQualifier)
+                if !snapshot.showsContributions {
+                    HStack(alignment: .firstTextBaseline) {
+                        Text("\(snapshot.hasPartialPricing ? "Known API value" : "API value") · \(quote.currency.rawValue)")
+                            .foregroundStyle(theme.secondary)
+                        Spacer(minLength: 8)
+                        Text(snapshot.valueQualifier)
+                    }
+                        .font(.system(size: 12, weight: .medium))
+                        .padding(.top, 2)
+                        .padding(.bottom, compact ? 8 : 18)
                 }
-                    .font(.system(size: 12, weight: .medium))
-                    .padding(.top, 2)
-                    .padding(.bottom, compact ? 8 : 18)
             } else {
                 HStack(alignment: .firstTextBaseline, spacing: 4) {
                     Text(tokens.value).tracking(-3)
@@ -114,6 +129,7 @@ struct WeeklyUsageCard: View {
                 Spacer()
             }
             .font(.system(size: 13, weight: .medium))
+            .padding(.top, spacing.detail)
         }
     }
 
@@ -177,11 +193,13 @@ struct WeeklyUsageCard: View {
                 }
                 Spacer(minLength: 4)
                 VStack(alignment: .trailing, spacing: 4) {
-                    HStack(spacing: 5) {
-                        Text(metric == .apiValue ? snapshot.valueChallenge(for: quote) : snapshot.period.tokenCallToAction)
-                        Image(systemName: "arrow.up.right")
+                    if !snapshot.showsContributions {
+                        HStack(spacing: 5) {
+                            Text(metric == .apiValue ? snapshot.valueChallenge(for: quote) : snapshot.period.tokenCallToAction)
+                            Image(systemName: "arrow.up.right")
+                        }
+                        .font(.system(size: 11, weight: .medium))
                     }
-                    .font(.system(size: 11, weight: .medium))
                     Text("codexisland.com")
                         .font(.system(size: 11, weight: .medium))
                         .foregroundStyle(theme.secondary)
@@ -190,6 +208,20 @@ struct WeeklyUsageCard: View {
         }
     }
 
+}
+
+private struct WeeklyCardSpacing {
+    let heading: CGFloat
+    let detail: CGFloat
+    let chartTop: CGFloat
+    let chartBottom: CGFloat
+    let footer: CGFloat
+
+    static let compact = Self(heading: 12, detail: 0, chartTop: 14, chartBottom: 14, footer: 14)
+    static let regular = Self(heading: 26, detail: 0, chartTop: 28, chartBottom: 24, footer: 24)
+    static let yearSquare = Self(heading: 26, detail: 6, chartTop: 12, chartBottom: 12, footer: 36)
+    static let yearFeed = Self(heading: 20, detail: 6, chartTop: 24, chartBottom: 32, footer: 32)
+    static let yearStory = Self(heading: 36, detail: 2, chartTop: 44, chartBottom: 46, footer: 46)
 }
 
 private struct WeeklyMilestoneSeal: View {
@@ -258,13 +290,15 @@ private struct WeeklyValueFlow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Text(metric == .apiValue ? "Cumulative API value" : "Cumulative tokens")
-                Spacer()
-                Text(snapshot.durationLabel)
+            if !snapshot.showsContributions {
+                HStack {
+                    Text(metric == .apiValue ? "Cumulative API value" : "Cumulative tokens")
+                    Spacer()
+                    Text(snapshot.durationLabel)
+                }
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(theme.secondary)
             }
-            .font(.system(size: 11, weight: .medium))
-            .foregroundStyle(theme.secondary)
             Canvas { context, size in draw(in: &context, size: size) }
         }
         .accessibilityHidden(true)
