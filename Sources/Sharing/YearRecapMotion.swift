@@ -270,7 +270,7 @@ enum YearRecapMotion {
     static func glide(_ time: Double, _ duration: Double) -> Double {
         let phase = 10 * time / duration
         guard phase > 0 else { return 0 }
-        guard phase < 14 else { return 1 }
+        guard phase < 20 else { return 1 }
         return 1 - exp(-phase) * (1 + phase + phase * phase / 2 + phase * phase * phase / 6)
     }
 

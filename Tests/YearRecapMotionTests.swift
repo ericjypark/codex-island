@@ -191,7 +191,7 @@ struct YearRecapMotionTests {
             expect(rising == rising.sorted() && zip(falling, falling.dropFirst()).allSatisfy { $1 <= $0 + 0.0001 },
                    "the \(move.name) speeds up once and slows down once")
         }
-        expect(YearRecapMotion.glide(-1, 1) == 0 && YearRecapMotion.glide(2, 1) == 1 && YearRecapMotion.glide(1.3999, 1) > 0.999,
+        expect(YearRecapMotion.glide(-1, 1) == 0 && YearRecapMotion.glide(2, 1) == 1 && YearRecapMotion.glide(1.9999, 1) > 0.99999,
                "a glide starts at 0 and has no visible step when it settles")
         for ratio in [0.3, 28] {
             expect(YearRecapMotion.zoom(0, ratio) == 0 && YearRecapMotion.zoom(1, ratio) == 1, "a zoom is exact at both ends")
