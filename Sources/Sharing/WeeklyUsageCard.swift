@@ -1,31 +1,6 @@
 import SwiftUI
 import AppKit
 
-struct WeeklyCardReveal {
-    static let done = Self(progress: 1)
-    let progress: Double
-
-    var header: Double { phase(0, 0.10) }
-    var charts: Double { phase(0.04, 0.16) }
-    // Both charts and the headline number share this, so the year plays out in step.
-    var sweep: Double { phase(0.10, 0.76) }
-    var seal: Double { phase(0.76, 0.84) }
-    var detail: Double { phase(0.78, 0.88) }
-    var providers: Double { phase(0.83, 0.93) }
-    var footer: Double { phase(0.90, 1) }
-
-    // Lands a little too large and springs back.
-    var stamp: Double {
-        let position = seal - 1
-        return 0.6 + 0.4 * (1 + 2.7 * position * position * position + 1.7 * position * position)
-    }
-
-    private func phase(_ start: Double, _ end: Double) -> Double {
-        let position = min(max((progress - start) / (end - start), 0), 1)
-        return position * position * (3 - 2 * position)
-    }
-}
-
 extension View {
     /// Content comes into focus where it stands, the way the Dynamic Island swaps its contents.
     /// Never fully hidden, because a first drawing is slow and would stall the motion halfway.

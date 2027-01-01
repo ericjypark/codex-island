@@ -104,9 +104,9 @@ struct YearRecapPose: Equatable {
 
 enum YearRecapMotion {
     static let drop = 1.25
-    static let pinch = drop + 0.26
-    static let yearStart = drop + 0.60
-    static let yearDuration = 3.2
+    static let pinch = drop + 0.34
+    static let yearStart = drop + 1.15
+    static let yearDuration = 12.6
     static let yearEnd = yearStart + yearDuration
     static let openDuration = yearEnd + 1.3
     static let closeDuration = 0.96
@@ -122,28 +122,28 @@ enum YearRecapMotion {
         let swell = 6 * bump(time, 0.10, 0.40)
 
         // The drop hangs, then opens. The second move starts before the first is over, so it never stops in the air.
-        let hang = spring(time - drop, response: 0.50, damping: 0.92)
-        let open = time - pinch - 0.07
+        let hang = spring(time - drop, response: 0.64, damping: 0.92)
+        let open = time - pinch - 0.10
         let tile = layout.tileFrame(x: (YearRecapLayout.wingInset - wings / 2) * (1 - gather))
         let hanging = mix(tile, layout.drop, hang)
-        let card = edges(width: mix(hanging.width, layout.card.width, spring(open, response: 0.58, damping: 0.76)),
+        let card = edges(width: mix(hanging.width, layout.card.width, spring(open, response: 0.78, damping: 0.80)),
                          middle: hanging.midX,
-                         top: mix(hanging.minY, layout.card.minY, spring(open, response: 0.60, damping: 0.86)),
-                         bottom: mix(hanging.maxY, layout.card.maxY, spring(open, response: 0.55, damping: 0.78)))
+                         top: mix(hanging.minY, layout.card.minY, spring(open, response: 0.80, damping: 0.88)),
+                         bottom: mix(hanging.maxY, layout.card.maxY, spring(open, response: 0.74, damping: 0.82)))
         let played = ease(time, yearEnd - 0.30, yearEnd - 0.05)
 
         var pose = YearRecapPose(liquid: YearRecapLiquid(island: CGSize(width: wings, height: layout.rest.height + swell)), card: card)
         pose.mass = ease(time, 0, 0.12) * (1 - ease(time, yearEnd + 0.04, yearEnd + 0.22))
-        pose.radius = mix(mix(4.5, layout.drop.width / 2, ease(time, drop, drop + 0.15)), 20, ease(open, 0, 0.30))
-        pose.rim = rim * ease(time, drop, drop + 0.12) * (1 - ease(open, 0.03, 0.26))
+        pose.radius = mix(mix(4.5, layout.drop.width / 2, ease(time, drop, drop + 0.19)), 20, ease(open, 0, 0.40))
+        pose.rim = rim * ease(time, drop, drop + 0.12) * (1 - ease(open, 0.04, 0.35))
         if time > drop, pose.rim > 0 {
-            pose.wrap(neck: 90 * ease(time, drop, drop + 0.10) * (1 - ease(time, drop + 0.08, pinch)),
-                      reach: 1 - ease(time, pinch, pinch + 0.10))
+            pose.wrap(neck: 90 * ease(time, drop, drop + 0.10) * (1 - ease(time, drop + 0.10, pinch)),
+                      reach: 1 - ease(time, pinch, pinch + 0.12))
         }
-        pose.cover = 1 - ease(time, drop + 0.50, drop + 0.66)
-        pose.logo = 1 - ease(time, drop + 0.48, drop + 0.74)
+        pose.cover = 1 - ease(time, yearStart - 0.15, yearStart + 0.05)
+        pose.logo = 1 - ease(time, yearStart - 0.20, yearStart + 0.18)
         pose.compact = spring(time - 0.22, response: 0.42, damping: 0.72)
-        pose.shadow = ease(open, 0.06, 0.50)
+        pose.shadow = ease(open, 0.08, 0.66)
         pose.progress = clamp((time - yearStart) / yearDuration)
         pose.year = pose.compact * (1 - clamp(2.5 * (gather - rebound))) * (1 - played)
         pose.month = ease(time, yearStart, yearStart + 0.3) * (1 - played)

@@ -22,6 +22,7 @@ struct YearRecapMotionTests {
             check(layout, on: display.name, screen: display.screen)
         }
         checkSpring()
+        checkPace()
         print("Year recap motion tests passed (\(assertions) assertions).")
     }
 
@@ -114,6 +115,26 @@ struct YearRecapMotionTests {
                    && (before.liquid.drop == nil || after.liquid.drop == nil || abs(before.liquid.pull - after.liquid.pull) < 16),
                    "\(name): the liquid changes without a jump, frame \(index)")
         }
+    }
+
+    static func checkPace() {
+        let frame = 1.0 / 120
+        let year = stride(from: 0, through: YearRecapMotion.yearDuration, by: frame).map {
+            WeeklyCardReveal(progress: $0 / YearRecapMotion.yearDuration)
+        }
+        func seconds(_ matches: (WeeklyCardReveal) -> Bool) -> Double { Double(year.filter(matches).count) * frame }
+        for month in 0..<12 {
+            let shown = seconds { $0.sweep > 0 && $0.sweep < 1 && Int($0.sweep * 12) == month }
+            expect(shown > 0.45, "month \(month + 1) is on screen long enough to take in, \(shown)s")
+        }
+        expect(zip(year, year.dropFirst()).allSatisfy { $0.sweep <= $1.sweep && $1.sweep - $0.sweep < 0.002 }, "the year never jumps")
+        expect(seconds { $0.header == 1 && $0.sweep == 0 } > 0.5, "the title can be read before the year starts")
+        expect(seconds { $0.sweep == 1 && $0.seal == 0 } > 0.6, "the total stands alone before anything else appears")
+        expect(seconds { $0.detail > 0 && $0.seal < 1 } == 0 && seconds { $0.providers > 0 && $0.detail < 1 } == 0
+               && seconds { $0.footer > 0 && $0.providers < 1 } == 0, "the rest appears one thing at a time")
+        let end = WeeklyCardReveal.done
+        expect([end.header, end.charts, end.sweep, end.seal, end.detail, end.providers, end.footer].allSatisfy { $0 == 1 }
+               && abs(end.stamp - 1) < 0.0001, "the finished card shows everything")
     }
 
     static func checkSpring() {
