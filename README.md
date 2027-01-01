@@ -64,7 +64,7 @@ for authentication details and data limitations.
   through the macOS share menu. Use **Actual size** for a closer look and the
   **…** menu to save a 1080-pixel-wide PNG or copy the image and caption.
   After an app update, the card opens once when your weekly usage is ready.
-  The first update each year opens last year's card instead, if you have any usage from it.
+  The first update in January opens last year's card instead, if you have any usage from it.
   Figures follow your local calendar and include cache usage;
   API value is an estimate, not your subscription bill.
   Missing prices are marked as partial. Everything is rendered on your Mac.

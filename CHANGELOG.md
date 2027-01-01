@@ -8,7 +8,7 @@ tag was cut.
 
 ### Added
 
-- A usage card for all of 2026. It opens once after this update if you have
+- A usage card for all of 2026. It opens once if you update in January and have
   2026 usage on this Mac, and stays available as **Last year** in the card's
   Period menu.
 

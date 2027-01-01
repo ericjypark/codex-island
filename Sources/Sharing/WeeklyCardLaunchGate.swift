@@ -26,8 +26,11 @@ struct WeeklyCardLaunchGate {
         if isPending(version: version) { defaults.removeObject(forKey: pendingKey) }
     }
 
-    func needsRecap(year: Int) -> Bool {
-        defaults.integer(forKey: recapKey) < year
+    func recapYear(now: Date, calendar: Calendar) -> Int? {
+        let today = calendar.dateComponents([.year, .month], from: now)
+        guard let year = today.year, today.month == 1,
+              defaults.integer(forKey: recapKey) < year - 1 else { return nil }
+        return year - 1
     }
 
     func completeRecap(year: Int) {

@@ -402,7 +402,7 @@ struct WeeklyUsageSnapshotTests {
         expect(recoveryRoundTrip.recoveredTokens == 1000, "recovery attribution survives the display cache")
         testLastYear(calendar: calendar, date: date, bucket: bucket)
         testLaunchGate()
-        testRecapGate()
+        testRecapGate(calendar: calendar, date: date)
         print("PASS: \(assertions) weekly-card assertions")
     }
 
@@ -432,15 +432,20 @@ struct WeeklyUsageSnapshotTests {
         expect(leap.days.count == 366, "a leap year keeps all 366 days")
     }
 
-    static func testRecapGate() {
+    static func testRecapGate(calendar: Calendar, date: (String) -> Date) {
         let suite = "WeeklyCardRecapTests.\(UUID().uuidString)"
         guard let defaults = UserDefaults(suiteName: suite) else { fatalError("Could not create test preferences") }
         defer { defaults.removePersistentDomain(forName: suite) }
         let gate = WeeklyCardLaunchGate(defaults: defaults)
-        expect(gate.needsRecap(year: 2026), "the first update of a new year offers last year's card")
+        func recapYear(_ now: String) -> Int? { gate.recapYear(now: date(now), calendar: calendar) }
+        expect(recapYear("2026-12-31 23:59") == nil, "a year is not recapped before it ends")
+        expect(recapYear("2027-01-01 00:00") == 2026 && recapYear("2027-01-31 23:59") == 2026,
+               "updates throughout January offer last year's card")
+        expect(recapYear("2027-02-01 00:00") == nil && recapYear("2027-10-01 12:00") == nil,
+               "updates after January open the weekly card")
         gate.completeRecap(year: 2026)
-        expect(!WeeklyCardLaunchGate(defaults: defaults).needsRecap(year: 2026), "later updates do not repeat the same year")
-        expect(gate.needsRecap(year: 2027), "the next year gets its own recap")
+        expect(recapYear("2027-01-15 12:00") == nil, "later January updates do not repeat the same year")
+        expect(recapYear("2028-01-01 00:00") == 2027, "the next year gets its own recap")
     }
 
     static func testLaunchGate() {
