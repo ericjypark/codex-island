@@ -7,8 +7,9 @@ final class YearRecapStageController {
     private(set) var window: NSWindow?
     private var backdrop: NSWindow?
 
-    func show(snapshot: WeeklyUsageSnapshot, island: IslandWindowController) {
-        guard window == nil, let screen = DisplayInfo.currentTarget()?.screen ?? NSScreen.main else { return }
+    /// Returns whether there was a display to show it on.
+    func show(snapshot: WeeklyUsageSnapshot, island: IslandWindowController) -> Bool {
+        guard window == nil, let screen = DisplayInfo.currentTarget()?.screen ?? NSScreen.main else { return false }
         let defaults = UserDefaults.standard
         let metric: WeeklyCardMetric = snapshot.hasPricedUsage
             ? defaults.string(forKey: "WeeklyCard.metric").flatMap(WeeklyCardMetric.init) ?? .apiValue : .tokens
@@ -51,6 +52,7 @@ final class YearRecapStageController {
         backdrop.orderFrontRegardless()
         NSApp.activate(ignoringOtherApps: true)
         stage.makeKeyAndOrderFront(nil)
+        return true
     }
 
     private static func overlay(on screen: NSScreen, level: Int, content: NSView) -> NSWindow {

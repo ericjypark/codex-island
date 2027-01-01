@@ -89,9 +89,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                         // The user may have opened the card while history was loading.
                         guard launchGate.isPending(version: version) else { return }
                         if recap.totalTokens > 0 {
+                            // Without a display, at a login with the lid closed for example, it waits for the next launch.
+                            guard let island = self?.island,
+                                  YearRecapStageController.shared.show(snapshot: recap, island: island) else { return }
                             launchGate.complete(version: version)
                             launchGate.completeRecap(year: recapYear)
-                            if let island = self?.island { YearRecapStageController.shared.show(snapshot: recap, island: island) }
                             return
                         }
                     }
