@@ -20,6 +20,11 @@ tag was cut.
 - Blue usage cards use a calmer blue, and provider colors stay clear instead of
   turning gray where they fade into it.
 
+### Fixed
+
+- Open the island when the click is on the very top row of the screen. It used to
+  go through to whatever is behind the island.
+
 ## [0.4.4] - 2026-12-14
 
 ### Added

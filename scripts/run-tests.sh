@@ -20,6 +20,10 @@ swiftc -parse-as-library -o "$OUT_DIR/wheel-swipe-tests" \
   Sources/Window/WheelSwipe.swift Tests/WheelSwipeTests.swift
 "$OUT_DIR/wheel-swipe-tests"
 
+swiftc -parse-as-library -o "$OUT_DIR/island-hit-area-tests" \
+  Sources/Window/IslandHitArea.swift Tests/IslandHitAreaTests.swift
+"$OUT_DIR/island-hit-area-tests"
+
 swiftc -parse-as-library -o "$OUT_DIR/currency-tests" \
   Sources/Theme/DisplayNumber.swift \
   Sources/Model/CurrencyStore.swift \
