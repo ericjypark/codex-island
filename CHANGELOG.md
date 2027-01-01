@@ -6,6 +6,8 @@ tag was cut.
 
 ## [Unreleased]
 
+## [0.5.0] - 2027-01-01
+
 ### Added
 
 - A usage card for all of 2026. If you update in January and have 2026 usage on
