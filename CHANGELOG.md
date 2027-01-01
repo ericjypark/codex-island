@@ -6,6 +6,12 @@ tag was cut.
 
 ## [Unreleased]
 
+### Added
+
+- A usage card for all of 2026. It opens once after this update if you have
+  2026 usage on this Mac, and stays available as **Last year** in the card's
+  Period menu.
+
 ## [0.4.4] - 2026-12-14
 
 ### Added

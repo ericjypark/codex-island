@@ -4,7 +4,7 @@ import SwiftUI
 @MainActor
 final class WeeklyCardWindowController: NSWindowController {
     static let shared = WeeklyCardWindowController()
-    private let hosting = NSHostingController(rootView: WeeklyCardStudio())
+    private let hosting = NSHostingController(rootView: AnyView(WeeklyCardStudio()))
 
     private init() {
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 900, height: 740),
@@ -26,7 +26,7 @@ final class WeeklyCardWindowController: NSWindowController {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
 
-    func show(refresh: Bool = true) {
+    func show(period: WeeklyCardPeriod = .lastSevenDays, refresh: Bool = true) {
         if !AppEnvironment.isDemo {
             let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""
             WeeklyCardLaunchGate(defaults: .standard).complete(version: version)
@@ -34,7 +34,8 @@ final class WeeklyCardWindowController: NSWindowController {
         if window?.isMiniaturized == true {
             window?.deminiaturize(nil)
         } else if window?.isVisible != true {
-            hosting.rootView = WeeklyCardStudio()
+            // The identity makes a new opening period replace the state left by an earlier one.
+            hosting.rootView = AnyView(WeeklyCardStudio(period: period).id(period))
             if refresh { CostStore.shared.refresh() }
             window?.center()
         }

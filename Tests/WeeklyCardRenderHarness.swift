@@ -100,7 +100,7 @@ struct WeeklyCardRenderHarness {
             }
             return (provider, records)
         })
-        for period in [WeeklyCardPeriod.lastThirtyDays, .lastThreeMonths, .thisYear, .allTime] {
+        for period in [WeeklyCardPeriod.lastThirtyDays, .lastThreeMonths, .thisYear, .lastYear, .allTime] {
             let card = WeeklyUsageSnapshot.make(buckets: history, period: period, now: now, calendar: calendar, isDemo: true)
             for metric in WeeklyCardMetric.allCases {
                 for format in WeeklyCardFormat.allCases {
@@ -128,7 +128,7 @@ struct WeeklyCardRenderHarness {
         guard clipboard.data(forType: .png) == data, clipboard.data(forType: .tiff) != nil else {
             throw WeeklyCardExportError.clipboardFailed
         }
-        print("PASS: 78 PNG renders, earned color pixels, exact output dimensions, sharing image/caption, PNG/TIFF clipboard round trip")
+        print("PASS: 84 PNG renders, earned color pixels, exact output dimensions, sharing image/caption, PNG/TIFF clipboard round trip")
         print(destination.path)
     }
 

@@ -4,11 +4,11 @@ import SwiftUI
 struct WeeklyCardStudio: View {
     @ObservedObject private var store = CostStore.shared
     @ObservedObject private var currencyStore = CurrencyStore.shared
-    @StateObject private var history = WeeklyCardHistoryStore()
+    @ObservedObject private var history = WeeklyCardHistoryStore.shared
     @AppStorage("WeeklyCard.format") private var formatRaw = WeeklyCardFormat.feed.rawValue
     @AppStorage("WeeklyCard.metric") private var metricRaw = WeeklyCardMetric.apiValue.rawValue
     @AppStorage("WeeklyCard.currency") private var currencyRaw = ""
-    @State private var period = WeeklyCardPeriod.lastSevenDays
+    @State private var period: WeeklyCardPeriod
     @State private var included = Set(IslandProvider.allCases)
     @State private var signature = ""
     @State private var now = Date()
@@ -20,6 +20,11 @@ struct WeeklyCardStudio: View {
 
     private let surface = Color(red: 0.020, green: 0.020, blue: 0.027)
     private let canvas = Color(red: 0.065, green: 0.067, blue: 0.080)
+
+    init(period: WeeklyCardPeriod = .lastSevenDays) {
+        _period = State(initialValue: period)
+    }
+
     private var tier: WeeklyCardTier { snapshot.tier(for: metric, quote: quote ?? .usd) }
     private var format: WeeklyCardFormat { WeeklyCardFormat(rawValue: formatRaw) ?? .feed }
     private var metric: WeeklyCardMetric { WeeklyCardMetric(rawValue: metricRaw) ?? .apiValue }
@@ -100,6 +105,7 @@ struct WeeklyCardStudio: View {
             status = nil
             if usesFullHistory { history.refresh() }
         }
+        .onAppear { if usesFullHistory { history.loadIfNeeded() } }
         .task { await currencyStore.refreshIfNeeded() }
         .alert(L10n.tr("Could not export card"), isPresented: Binding(
             get: { exportError != nil }, set: { if !$0 { exportError = nil } }
@@ -133,7 +139,7 @@ struct WeeklyCardStudio: View {
                     Text(L10n.tr("About this card")).font(Typography.providerTitle)
                     Text(L10n.tr("API value estimates your usage at API rates in USD, not your subscription bill. Other currencies use a reference exchange rate. Tokens include cache reads and writes."))
                     Text(L10n.tr("The card includes daily usage, provider totals, active days, and your signature. It does not include prompts or conversations."))
-                    Text(L10n.tr("Last 7 days and Last 30 days include today plus the previous 6 or 29 days. This year runs through today. All time includes all saved usage records on this Mac."))
+                    Text(L10n.tr("Last 7 days and Last 30 days include today plus the previous 6 or 29 days. This year runs through today. Last year is the full previous calendar year. All time includes all saved usage records on this Mac."))
                     Text(L10n.tr("Captured token counts are saved on this Mac even if provider logs are removed. Records deleted before capture may still be missing."))
                 }
                 .font(Typography.tabLabel)

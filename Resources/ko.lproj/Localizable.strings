@@ -305,8 +305,9 @@
 "Period" = "기간";
 "Last 30 days" = "최근 30일";
 "This year" = "올해";
+"Last year" = "작년";
 "All time" = "전체 기간";
-"Last 7 days and Last 30 days include today plus the previous 6 or 29 days. This year runs through today. All time includes all saved usage records on this Mac." = "최근 7일과 최근 30일은 오늘과 이전 6일 또는 29일을 포함합니다. 올해는 오늘까지입니다. 전체 기간은 이 Mac에 저장된 모든 사용 기록을 포함합니다.";
+"Last 7 days and Last 30 days include today plus the previous 6 or 29 days. This year runs through today. Last year is the full previous calendar year. All time includes all saved usage records on this Mac." = "최근 7일과 최근 30일은 오늘과 이전 6일 또는 29일을 포함합니다. 올해는 오늘까지입니다. 작년은 지난 한 해 전체입니다. 전체 기간은 이 Mac에 저장된 모든 사용 기록을 포함합니다.";
 "Gathering your usage…" = "사용 기록을 모으는 중…";
 "No usage in this period." = "이 기간에 사용 기록이 없습니다.";
 "No recorded tokens in this period. Try another period or include more providers." = "이 기간에 기록된 토큰이 없습니다. 다른 기간을 고르거나 제공업체를 더 포함해 보세요.";

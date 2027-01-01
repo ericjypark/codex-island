@@ -3,10 +3,19 @@ import Combine
 
 @MainActor
 final class WeeklyCardHistoryStore: ObservableObject {
+    static let shared = WeeklyCardHistoryStore()
+
     @Published private(set) var buckets: [IslandProvider: [DailyTokenBucket]]?
     @Published private(set) var isLoading = false
     @Published private(set) var partialProviders = Set<IslandProvider>()
     @Published private(set) var saveErrors: [IslandProvider: String] = [:]
+    private var loading: Task<Void, Never>?
+
+    func load() async -> [IslandProvider: [DailyTokenBucket]] {
+        loadIfNeeded()
+        await loading?.value
+        return buckets ?? [:]
+    }
 
     func loadIfNeeded() {
         if buckets == nil { refresh() }
@@ -15,7 +24,7 @@ final class WeeklyCardHistoryStore: ObservableObject {
     func refresh() {
         guard !isLoading else { return }
         isLoading = true
-        Task {
+        loading = Task {
             let result = await Task.detached(priority: .utility) {
                 let now = Date()
                 let openCode = UsageLedger.shared.retain(OpenCodeLogReader.scan(lookbackDays: nil),

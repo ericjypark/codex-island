@@ -4,6 +4,7 @@ struct WeeklyCardLaunchGate {
     let defaults: UserDefaults
     private let versionKey = "WeeklyCard.lastLaunchVersion"
     private let pendingKey = "WeeklyCard.pendingLaunchVersion"
+    private let recapKey = "WeeklyCard.lastRecapYear"
 
     func prepare(version: String, existingInstallation: Bool) -> Bool {
         guard !version.isEmpty else { return false }
@@ -23,5 +24,13 @@ struct WeeklyCardLaunchGate {
 
     func complete(version: String) {
         if isPending(version: version) { defaults.removeObject(forKey: pendingKey) }
+    }
+
+    func needsRecap(year: Int) -> Bool {
+        defaults.integer(forKey: recapKey) < year
+    }
+
+    func completeRecap(year: Int) {
+        defaults.set(year, forKey: recapKey)
     }
 }

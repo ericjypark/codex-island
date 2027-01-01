@@ -42,7 +42,7 @@ struct WeeklyValueMilestone {
         case .lastThreeMonths:
             return minimumAmount >= 1_000_000_000 ? "Billions. 3 months."
                 : headline.replacingOccurrences(of: "-figure week.", with: " figures. 3 months.")
-        case .thisYear: return headline.replacingOccurrences(of: "week", with: "year")
+        case .thisYear, .lastYear: return headline.replacingOccurrences(of: "week", with: "year")
         case .allTime:
             return minimumAmount >= 1_000_000_000 ? "Billions. All time."
                 : headline.replacingOccurrences(of: "week", with: "total")
@@ -51,7 +51,7 @@ struct WeeklyValueMilestone {
 }
 
 enum WeeklyCardPeriod: String, CaseIterable, Identifiable {
-    case lastSevenDays, lastThirtyDays, lastThreeMonths, thisYear, allTime
+    case lastSevenDays, lastThirtyDays, lastThreeMonths, thisYear, lastYear, allTime
 
     var id: String { rawValue }
     var title: String {
@@ -60,26 +60,29 @@ enum WeeklyCardPeriod: String, CaseIterable, Identifiable {
         case .lastThirtyDays: return "Last 30 days"
         case .lastThreeMonths: return "Last 3 months"
         case .thisYear: return "This year"
+        case .lastYear: return "Last year"
         case .allTime: return "All time"
         }
     }
 
-    var tokenHeadline: String {
+    func tokenHeadline(year: Int) -> String {
         switch self {
         case .lastSevenDays: return "My week with AI."
         case .lastThirtyDays: return "30 days with AI."
         case .lastThreeMonths: return "Three months with AI."
         case .thisYear: return "My year with AI."
+        case .lastYear: return "My \(year) with AI."
         case .allTime: return "My AI journey."
         }
     }
 
-    var valueQualifier: String {
+    func valueQualifier(year: Int) -> String {
         switch self {
         case .lastSevenDays: return "In just 7 days."
         case .lastThirtyDays: return "In just 30 days."
         case .lastThreeMonths: return "In just 3 months."
         case .thisYear: return "This year so far."
+        case .lastYear: return "In \(year)."
         case .allTime: return "All time."
         }
     }
@@ -89,7 +92,7 @@ enum WeeklyCardPeriod: String, CaseIterable, Identifiable {
         case .lastSevenDays: return "Your week. Your card."
         case .lastThirtyDays: return "Your 30 days. Your card."
         case .lastThreeMonths: return "Your AI. Your card."
-        case .thisYear: return "Your year. Your card."
+        case .thisYear, .lastYear: return "Your year. Your card."
         case .allTime: return "Your AI. Your card."
         }
     }
@@ -107,6 +110,10 @@ enum WeeklyCardPeriod: String, CaseIterable, Identifiable {
             start = calendar.date(byAdding: .month, value: -3, to: end) ?? today
         case .thisYear:
             start = calendar.dateInterval(of: .year, for: today)?.start ?? today
+        case .lastYear:
+            let yearStart = calendar.dateInterval(of: .year, for: today)?.start ?? today
+            return DateInterval(start: calendar.date(byAdding: .year, value: -1, to: yearStart) ?? yearStart,
+                                end: yearStart)
         case .allTime:
             start = min(today, calendar.startOfDay(for: earliestRecord ?? today))
         }
@@ -114,7 +121,7 @@ enum WeeklyCardPeriod: String, CaseIterable, Identifiable {
     }
 
     func needsExtendedHistory(now: Date, calendar: Calendar) -> Bool {
-        if self == .allTime { return true }
+        if self == .allTime || self == .lastYear { return true }
         guard self == .lastThirtyDays || self == .lastThreeMonths else { return false }
         let yearStart = calendar.dateInterval(of: .year, for: now)?.start ?? now
         return interval(now: now, calendar: calendar).start < yearStart
@@ -158,7 +165,10 @@ struct WeeklyUsageSnapshot {
     func valueMilestone(for quote: CurrencyQuote) -> WeeklyValueMilestone? {
         .earned(amount: quote.converted(usd: totalDollars))
     }
-    var valueHeadline: String { valueMilestone?.headline(for: period) ?? period.tokenHeadline }
+    private var year: Int { calendar.component(.year, from: interval.start) }
+    var tokenHeadline: String { period.tokenHeadline(year: year) }
+    var valueQualifier: String { period.valueQualifier(year: year) }
+    var valueHeadline: String { valueMilestone?.headline(for: period) ?? tokenHeadline }
     func valueChallenge(for quote: CurrencyQuote = .usd) -> String {
         valueMilestone(for: quote) == nil ? "What does yours look like?" : "Can you top this?"
     }
@@ -286,13 +296,13 @@ struct WeeklyUsageSnapshot {
     func shareText(metric: WeeklyCardMetric = .tokens, quote: CurrencyQuote = .usd) -> String {
         let stack = providers.map(\.provider.name).joined(separator: " + ")
         let demoLabel = period == .lastSevenDays ? "Demo week" : "Demo \(period.title.lowercased())"
-        let qualifier = isDemo ? demoLabel : String(period.tokenHeadline.dropLast())
+        let qualifier = isDemo ? demoLabel : String(tokenHeadline.dropLast())
         let caveat = (hasPartialRecords ? " Partial local records." : "")
             + (hasRecoveredHistory ? " Includes recovered daily totals on their original dates." : "")
         if metric == .apiValue {
             let pricing = hasPartialPricing ? " Some tokens have no known price." : ""
             let timeframe = period == .lastThreeMonths ? "over the last 3 months" : "in \(durationLabel)"
-            let headline = quote.currency == .usd ? valueHeadline : period.tokenHeadline
+            let headline = quote.currency == .usd ? valueHeadline : tokenHeadline
             let amount = quote.formatted(usd: totalDollars)
             let currencyNote = quote.currency == .usd ? "USD" : "\(quote.currency.rawValue), converted from USD"
             return """

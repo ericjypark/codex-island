@@ -94,7 +94,7 @@ struct WeeklyUsageSnapshotTests {
                "both sharing captions identify the rolling thirty-day period")
         expect(year.start == date("2026-01-01 00:00") && year.end == date("2026-09-11 00:00"),
                "this year begins January first and ends after today")
-        expect(WeeklyCardPeriod.allCases.map(\.title) == ["Last 7 days", "Last 30 days", "Last 3 months", "This year", "All time"],
+        expect(WeeklyCardPeriod.allCases.map(\.title) == ["Last 7 days", "Last 30 days", "Last 3 months", "This year", "Last year", "All time"],
                "period selection contains exactly the five agreed ranges")
         expect(WeeklyUsageSnapshot.make(buckets: [:], now: now, calendar: calendar).interval == recent,
                "the default snapshot covers the rolling seven-day window")
@@ -400,8 +400,47 @@ struct WeeklyUsageSnapshotTests {
         expect(!excludedRecovery.hasRecoveredHistory, "excluded providers do not show a recovery note")
         let recoveryRoundTrip = try JSONDecoder().decode(DailyTokenBucket.self, from: JSONEncoder().encode(recoveredBucket))
         expect(recoveryRoundTrip.recoveredTokens == 1000, "recovery attribution survives the display cache")
+        testLastYear(calendar: calendar, date: date, bucket: bucket)
         testLaunchGate()
+        testRecapGate()
         print("PASS: \(assertions) weekly-card assertions")
+    }
+
+    static func testLastYear(calendar: Calendar, date: (String) -> Date, bucket: (String, Int) -> DailyTokenBucket) {
+        let newYear = date("2027-01-01 00:00")
+        let interval = WeeklyCardPeriod.lastYear.interval(now: newYear, calendar: calendar)
+        expect(interval.start == date("2026-01-01 00:00") && interval.end == newYear,
+               "last year is the complete previous calendar year from its first midnight")
+        expect(WeeklyCardPeriod.lastYear.interval(now: date("2027-12-31 23:59"), calendar: calendar) == interval,
+               "last year stays fixed until the next New Year")
+        expect(WeeklyCardPeriod.lastYear.needsExtendedHistory(now: newYear, calendar: calendar),
+               "last year reads beyond the year-to-date history kept in memory")
+        let card = WeeklyUsageSnapshot.make(buckets: [
+            .claude: [bucket("2025-12-31 00:00", 1), bucket("2026-01-01 00:00", 200), bucket("2026-07-04 00:00", 300)],
+            .codex: [bucket("2026-12-31 00:00", 400), bucket("2027-01-01 00:00", 1000)]
+        ], period: .lastYear, now: date("2027-01-01 13:00"), calendar: calendar)
+        expect(card.days.count == 365 && card.totalTokens == 900 && card.activeDays == 3,
+               "last year keeps both boundary days and excludes the years around it")
+        expect(card.dateLabel == "Jan 1 – Dec 31, 2026", "last year ends on December 31, not today")
+        expect(card.tokenHeadline == "My 2026 with AI." && card.valueQualifier == "In 2026.",
+               "the card names the year it covers")
+        expect(card.shareText().contains("My 2026 with AI: 900 tokens. 3 active days out of 365."),
+               "captions name the year they cover")
+        expect(WeeklyValueMilestone.earned(dollars: 100_000)?.headline(for: .lastYear) == "Six-figure year.",
+               "last year earns yearly milestone headlines")
+        let leap = WeeklyUsageSnapshot.make(buckets: [:], period: .lastYear, now: date("2025-06-01 12:00"), calendar: calendar)
+        expect(leap.days.count == 366, "a leap year keeps all 366 days")
+    }
+
+    static func testRecapGate() {
+        let suite = "WeeklyCardRecapTests.\(UUID().uuidString)"
+        guard let defaults = UserDefaults(suiteName: suite) else { fatalError("Could not create test preferences") }
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let gate = WeeklyCardLaunchGate(defaults: defaults)
+        expect(gate.needsRecap(year: 2026), "the first update of a new year offers last year's card")
+        gate.completeRecap(year: 2026)
+        expect(!WeeklyCardLaunchGate(defaults: defaults).needsRecap(year: 2026), "later updates do not repeat the same year")
+        expect(gate.needsRecap(year: 2027), "the next year gets its own recap")
     }
 
     static func testLaunchGate() {

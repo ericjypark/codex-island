@@ -81,6 +81,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 Task { @MainActor in
                     self?.weeklyCardLaunchObservation = nil
                     guard launchGate.isPending(version: version) else { return }
+                    let recapYear = Calendar.current.component(.year, from: Date()) - 1
+                    if launchGate.needsRecap(year: recapYear) {
+                        let recap = WeeklyUsageSnapshot.make(
+                            buckets: await WeeklyCardHistoryStore.shared.load(), period: .lastYear)
+                        // The user may have opened the card while history was loading.
+                        guard launchGate.isPending(version: version) else { return }
+                        if recap.totalTokens > 0 {
+                            launchGate.completeRecap(year: recapYear)
+                            WeeklyCardWindowController.shared.show(period: .lastYear, refresh: false)
+                            return
+                        }
+                    }
                     launchGate.complete(version: version)
                     let snapshot = WeeklyUsageSnapshot.make(buckets: Dictionary(
                         uniqueKeysWithValues: IslandProvider.allCases.map { ($0, costs.cost(for: $0).dailyTokens) }

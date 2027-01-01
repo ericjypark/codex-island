@@ -62,7 +62,7 @@ struct WeeklyUsageCard: View {
     private var heading: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .center, spacing: 14) {
-                Text(metric == .apiValue && quote.currency == .usd ? snapshot.valueHeadline : snapshot.period.tokenHeadline)
+                Text(metric == .apiValue && quote.currency == .usd ? snapshot.valueHeadline : snapshot.tokenHeadline)
                     .font(.system(size: compact ? 32 : 36, weight: .medium))
                     .tracking(-1.1)
                     .lineLimit(1)
@@ -82,7 +82,7 @@ struct WeeklyUsageCard: View {
                     Text("\(snapshot.hasPartialPricing ? "Known API value" : "API value") · \(quote.currency.rawValue)")
                         .foregroundStyle(theme.secondary)
                     Spacer(minLength: 8)
-                    Text(snapshot.period.valueQualifier)
+                    Text(snapshot.valueQualifier)
                 }
                     .font(.system(size: 12, weight: .medium))
                     .padding(.top, 2)
