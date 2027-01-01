@@ -89,7 +89,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                         if recap.totalTokens > 0 {
                             launchGate.complete(version: version)
                             launchGate.completeRecap(year: recapYear)
-                            YearRecapStageController.shared.show(snapshot: recap)
+                            if let island = self?.island { YearRecapStageController.shared.show(snapshot: recap, island: island) }
                             return
                         }
                     }

@@ -14,15 +14,24 @@ struct WeeklyCardReveal {
     var providers: Double { phase(0.83, 0.93) }
     var footer: Double { phase(0.90, 1) }
 
+    // Lands a little too large and springs back.
+    var stamp: Double {
+        let position = seal - 1
+        return 0.6 + 0.4 * (1 + 2.7 * position * position * position + 1.7 * position * position)
+    }
+
     private func phase(_ start: Double, _ end: Double) -> Double {
         let position = min(max((progress - start) / (end - start), 0), 1)
         return position * position * (3 - 2 * position)
     }
 }
 
-private extension View {
-    func revealed(_ amount: Double) -> some View {
-        opacity(amount).offset(y: (1 - amount) * 8)
+extension View {
+    /// Content comes into focus where it stands, the way the Dynamic Island swaps its contents.
+    func materialized(_ amount: Double) -> some View {
+        scaleEffect(0.88 + 0.12 * amount)
+            .blur(radius: 8 * max(0, 1 - amount))
+            .opacity(amount)
     }
 }
 
@@ -68,7 +77,7 @@ struct WeeklyUsageCard: View {
             }
             .font(.system(size: 12, weight: .medium))
             .foregroundStyle(theme.secondary)
-            .revealed(reveal.header)
+            .materialized(reveal.header)
 
             heading
                 .padding(.top, spacing.heading)
@@ -81,13 +90,14 @@ struct WeeklyUsageCard: View {
                     WeeklyContributionChart(snapshot: snapshot, theme: theme, sweep: reveal.sweep)
                 }
             }
-                .opacity(reveal.charts)
+                // Never fully hidden: the charts' first drawing is slow, so it happens before anything moves.
+                .materialized(max(reveal.charts, 0.002))
                 .frame(maxHeight: .infinity)
                 .padding(.top, spacing.chartTop)
                 .padding(.bottom, spacing.chartBottom)
 
             providerLegend
-                .revealed(reveal.providers)
+                .materialized(reveal.providers)
             if metric == .apiValue && !snapshot.showsContributions {
                 Text(quote.currency == .usd ? "API-rate estimate, not a bill."
                      : "Converted from USD · API-rate estimate, not a bill.")
@@ -97,7 +107,7 @@ struct WeeklyUsageCard: View {
             }
 
             footer
-                .revealed(reveal.footer)
+                .materialized(reveal.footer)
                 .padding(.top, spacing.footer)
         }
         .padding(.horizontal, 36)
@@ -120,11 +130,11 @@ struct WeeklyUsageCard: View {
                     .minimumScaleFactor(0.7)
                     .fixedSize(horizontal: false, vertical: snapshot.showsContributions)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .revealed(reveal.header)
+                    .materialized(reveal.header)
                 if metric == .apiValue, let milestone = snapshot.valueMilestone(for: quote) {
                     WeeklyMilestoneSeal(label: milestone.label(in: quote.currency, locale: quote.locale), theme: theme, compact: compact)
-                        .scaleEffect(1.35 - 0.35 * reveal.seal)
-                        .opacity(reveal.seal)
+                        .scaleEffect(reveal.stamp)
+                        .materialized(reveal.seal)
                 }
             }
 
@@ -165,7 +175,7 @@ struct WeeklyUsageCard: View {
                 Spacer()
             }
             .font(.system(size: 13, weight: .medium))
-            .revealed(reveal.detail)
+            .materialized(reveal.detail)
             .padding(.top, spacing.detail)
         }
     }
@@ -308,7 +318,7 @@ private struct WeeklySealOutline: Shape {
     }
 }
 
-private struct WeeklyCardBrandMark: View {
+struct WeeklyCardBrandMark: View {
     private static let image = Bundle.main.url(forResource: "codexisland_logo", withExtension: "png")
         .flatMap { NSImage(contentsOf: $0) }
 

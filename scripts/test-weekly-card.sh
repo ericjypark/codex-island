@@ -12,3 +12,6 @@ swiftc -parse-as-library -o "$CARD_TEST_DIR/weekly-card-tests" \
   Sources/Sharing/WeeklyUsageSnapshot.swift Sources/Sharing/WeeklyCardTier.swift Sources/Sharing/WeeklyCardLaunchGate.swift \
   Tests/WeeklyUsageSnapshotTests.swift
 "$CARD_TEST_DIR/weekly-card-tests"
+swiftc -parse-as-library -o "$CARD_TEST_DIR/year-recap-motion-tests" \
+  Sources/Sharing/YearRecapMotion.swift Tests/YearRecapMotionTests.swift
+"$CARD_TEST_DIR/year-recap-motion-tests"
