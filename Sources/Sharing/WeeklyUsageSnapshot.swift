@@ -302,6 +302,12 @@ struct WeeklyUsageSnapshot {
         return (slot / 7, slot % 7)
     }
 
+    /// Which days belong to each month.
+    var months: [Range<Int>] {
+        let starts = days.indices.filter { $0 == 0 || calendar.component(.day, from: days[$0].date) == 1 }
+        return zip(starts, starts.dropFirst() + [days.count]).map { $0..<$1 }
+    }
+
     var chartLabelDayIndices: [Int] {
         if days.count <= 7 { return Array(days.indices) }
         return (1...5).map { max(0, Int((Double(days.count) * Double($0) / 5).rounded()) - 1) }

@@ -30,8 +30,10 @@ final class YearRecapStageController {
         let backdrop = Self.overlay(on: screen, level: -1, content: blur)
         backdrop.alphaValue = 0
         // Above the island, which it covers at the same size before it starts to move.
+        let card = WeeklyUsageCard(snapshot: snapshot, format: .feed, metric: metric,
+                                   quote: CurrencyStore.shared.quote(for: currency) ?? .usd)
         let stage = Self.overlay(on: screen, level: 1, content: NSHostingView(rootView: YearRecapStage(
-            snapshot: snapshot, metric: metric, quote: CurrencyStore.shared.quote(for: currency) ?? .usd,
+            card: card, year: YearRecapYear(card: card),
             layout: { [model = island.model] in
                 YearRecapLayout(rest: model.size, notch: CGSize(width: model.notch.width, height: model.notch.height),
                                 screen: screen.frame.size, card: WeeklyCardFormat.feed.size)
@@ -93,9 +95,8 @@ final class YearRecapStageController {
 }
 
 struct YearRecapStage: View {
-    let snapshot: WeeklyUsageSnapshot
-    let metric: WeeklyCardMetric
-    let quote: CurrencyQuote
+    let card: WeeklyUsageCard
+    let year: YearRecapYear
     let layout: () -> YearRecapLayout
     let hideIsland: (Bool) -> Void
     let showBackdrop: (Bool) -> Void
@@ -108,7 +109,7 @@ struct YearRecapStage: View {
 
     var body: some View {
         YearRecapScene(openClock: openClock, closeClock: closeClock, closingFrom: closingFrom, layout: layout(),
-                       snapshot: snapshot, metric: metric, quote: quote, hideIsland: hideIsland, showBackdrop: showBackdrop,
+                       card: card, year: year, hideIsland: hideIsland, showBackdrop: showBackdrop,
                        onCustomize: { onCustomize(); dismiss() }, onDismiss: dismiss)
             .onAppear(perform: present)
     }
@@ -132,9 +133,8 @@ struct YearRecapScene: View, Animatable {
     var closeClock: Double
     let closingFrom: YearRecapPose?
     let layout: YearRecapLayout
-    let snapshot: WeeklyUsageSnapshot
-    let metric: WeeklyCardMetric
-    let quote: CurrencyQuote
+    let card: WeeklyUsageCard
+    let year: YearRecapYear
     let hideIsland: (Bool) -> Void
     let showBackdrop: (Bool) -> Void
     let onCustomize: () -> Void
@@ -162,10 +162,10 @@ struct YearRecapScene: View, Animatable {
                     if pose.islandInFront {
                         YearRecapLiquidShape(liquid: YearRecapLiquid(island: pose.liquid.island)).fill(.black)
                     }
-                    Text(snapshot.dateText(snapshot.interval.start, format: "yyyy"))
+                    Text(card.snapshot.dateText(card.snapshot.interval.start, format: "yyyy"))
                         .materialized(pose.year)
                         .position(x: center + pose.wings / 2 - YearRecapLayout.wingInset, y: layout.notch.height / 2)
-                    YearRecapMonthReel(position: pose.film.sweep * 12)
+                    YearRecapMonthReel(position: pose.film.month)
                         .materialized(pose.month)
                         .position(x: center - pose.wings / 2 + YearRecapLayout.wingInset, y: layout.notch.height / 2)
                 }
@@ -187,10 +187,10 @@ struct YearRecapScene: View, Animatable {
 
     /// The colored surface and everything on it, laid out over the whole screen.
     private func surface(_ pose: YearRecapPose, in size: CGSize) -> some View {
-        let card = WeeklyUsageCard(snapshot: snapshot, format: .feed, metric: metric, quote: quote,
-                                   reveal: WeeklyCardReveal(progress: pose.progress, whole: pose.whole))
+        var card = card
+        card.reveal = WeeklyCardReveal(progress: pose.progress, whole: pose.whole)
         let scale = pose.content.width / WeeklyCardFormat.feed.size.width
-        let logo = pose.card.width * 0.55
+        let logo = pose.card.width * (0.20 + 0.35 * pose.logo)
         let center = CGPoint(x: size.width / 2 + pose.card.midX, y: pose.card.midY)
         let shape = YearRecapSurface(frame: pose.card, radius: pose.radius)
         return YearRecapCard(card: card)
@@ -202,9 +202,8 @@ struct YearRecapScene: View, Animatable {
             .opacity(pose.card.insetBy(dx: -1, dy: -1).contains(pose.content) ? 1 : 0.002)
             .overlayPreferenceValue(YearRecapSlots.self) { slots in
                 GeometryReader { proxy in
-                    if !pose.whole, pose.film.title > 0 {
-                        YearRecapFilm(pose: pose.film, card: card, slots: slots.mapValues { proxy[$0] }, cardScale: scale)
-                            .clipShape(shape)
+                    if !pose.whole {
+                        YearRecapFilm(pose: pose, year: year, card: card, slots: slots.mapValues { proxy[$0] }, cardScale: scale)
                     }
                 }
             }

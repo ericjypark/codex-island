@@ -11,11 +11,12 @@ tag was cut.
 ### Added
 
 - A usage card for all of 2026. If you update in January and have 2026 usage on
-  this Mac, a drop from the island fills the screen once, plays your year from
-  January to December and folds into a single card. The card goes back into the
-  island when you close it, and stays available as **Last year** in the card's
-  Period menu. A contribution chart shows each day's tokens in the color of the
-  provider you used most that day.
+  this Mac, a drop from the island fills the screen once, and your year rises
+  month by month: each month is an island as tall as what you used in it, with
+  the amount above and the total counting along. Then everything folds into a
+  single card. The card goes back into the island when you close it, and stays
+  available as **Last year** in the card's Period menu. A contribution chart
+  shows each day's tokens in the color of the provider you used most that day.
 
 ### Changed
 

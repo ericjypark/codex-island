@@ -313,6 +313,10 @@ struct WeeklyUsageSnapshotTests {
                "converted caption uses selected currency without a misleading USD-sized headline")
         let wonQuote = CurrencyQuote(currency: .krw, usdRate: 1_300)
         let poundQuote = CurrencyQuote(currency: .gbp, usdRate: 0.5)
+        let usQuote = CurrencyQuote(currency: .usd, usdRate: 1, locale: Locale(identifier: "en_US"))
+        expect([8_338.99, 10, 9.5, 0.001].map(usQuote.short) == ["$8,338", "$10", "$9.50", "<$0.01"]
+            && germanQuote.short(usd: 1_280.06) == "1.152\u{a0}€",
+               "short amounts leave out the cents unless there is little else")
         expect(priced.valueMilestone(for: .usd)?.label(in: .usd) == "$1K"
             && priced.valueMilestone(for: wonQuote)?.label(in: .krw) == "₩1M"
             && priced.valueMilestone(for: poundQuote)?.label(in: .gbp) == "£100",
@@ -433,6 +437,10 @@ struct WeeklyUsageSnapshotTests {
                "last year earns yearly milestone headlines")
         let leap = WeeklyUsageSnapshot.make(buckets: [:], period: .lastYear, now: date("2025-06-01 12:00"), calendar: calendar)
         expect(leap.days.count == 366, "a leap year keeps all 366 days")
+        expect(card.months.map(\.count) == [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31] && leap.months[1].count == 29
+            && card.months.flatMap { Array($0) } == Array(card.days.indices)
+            && card.months.map { card.days[$0].reduce(0) { $0 + $1.total } } == [200, 0, 0, 0, 0, 0, 300, 0, 0, 0, 0, 400],
+               "every day of the year belongs to its month")
 
         expect(card.cumulativeTotal(through: 0, metric: .tokens) == 0
             && card.cumulativeTotal(through: 1, metric: .tokens) == Double(card.totalTokens),

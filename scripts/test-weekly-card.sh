@@ -15,3 +15,7 @@ swiftc -parse-as-library -o "$CARD_TEST_DIR/weekly-card-tests" \
 swiftc -parse-as-library -o "$CARD_TEST_DIR/year-recap-motion-tests" \
   Sources/Sharing/YearRecapMotion.swift Sources/Sharing/WeeklyCardReveal.swift Tests/YearRecapMotionTests.swift
 "$CARD_TEST_DIR/year-recap-motion-tests"
+swiftc -parse-as-library -o "$CARD_TEST_DIR/year-recap-skyline-tests" \
+  Sources/Sharing/YearRecapMotion.swift Sources/Sharing/YearRecapSkyline.swift Sources/Sharing/YearRecapSkylineRenderer.swift \
+  Tests/YearRecapSkylineTests.swift
+"$CARD_TEST_DIR/year-recap-skyline-tests"
