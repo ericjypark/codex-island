@@ -333,7 +333,7 @@ private struct WeeklyValueFlow: View {
             band.closeSubpath()
             let color = theme.color(for: item.provider)
             context.fill(band, with: .linearGradient(
-                Gradient(colors: [color, color.opacity(0.70), color.opacity(0.12)]),
+                theme.areaGradient(for: item.provider),
                 startPoint: .zero, endPoint: CGPoint(x: 0, y: baseline)))
             context.stroke(curve(upperPoints), with: .color(color), lineWidth: 1.2)
             boundary = upper
@@ -417,7 +417,7 @@ private struct WeeklyContributionChart: View {
         for (index, day) in snapshot.days.enumerated() {
             let cell = snapshot.contributionCell(at: index)
             let origin = CGPoint(x: CGFloat(cell.column) * pitch, y: rail + CGFloat(cell.row) * pitch)
-            let fill = day.leadingProvider.map { theme.color(for: $0).opacity(max(0.24, scale.opacity(for: day.total))) }
+            let fill = day.leadingProvider.map { theme.shade(for: $0, strength: max(0.24, scale.opacity(for: day.total))) }
                 ?? theme.foreground.opacity(0.07)
             context.fill(Path(roundedRect: CGRect(origin: origin, size: CGSize(width: pitch - gap, height: pitch - gap)),
                               cornerRadius: 1.5), with: .color(fill))

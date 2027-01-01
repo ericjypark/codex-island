@@ -13,6 +13,11 @@ tag was cut.
   Period menu. A contribution chart shows each day's tokens in the color of
   the provider you used most that day.
 
+### Changed
+
+- Blue usage cards use a calmer blue, and provider colors stay clear instead of
+  turning gray where they fade into it.
+
 ## [0.4.4] - 2026-12-14
 
 ### Added

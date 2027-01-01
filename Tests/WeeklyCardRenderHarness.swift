@@ -110,6 +110,7 @@ struct WeeklyCardRenderHarness {
                 }
             }
         }
+        try verifyCobaltShades()
         let singleDay = WeeklyUsageSnapshot.make(buckets: [.codex: [DailyTokenBucket(
             dayStart: now, tokens: 1000, billableTokens: 1000, dollars: 1, unpricedTokens: 0
         )]], period: .allTime, now: now, calendar: calendar, isDemo: true)
@@ -130,6 +131,23 @@ struct WeeklyCardRenderHarness {
         }
         print("PASS: 84 PNG renders, earned color pixels, exact output dimensions, sharing image/caption, PNG/TIFF clipboard round trip")
         print(destination.path)
+    }
+
+    static func verifyCobaltShades() throws {
+        func channels(_ color: Color) throws -> [Double] {
+            guard let rgb = NSColor(color).usingColorSpace(.sRGB) else { throw WeeklyCardExportError.renderingFailed }
+            return [rgb.redComponent, rgb.greenComponent, rgb.blueComponent].map(Double.init)
+        }
+        let theme = WeeklyCardTheme.cobalt
+        let emptyDay = try zip(channels(theme.background), channels(theme.foreground)).map { $0 + ($1 - $0) * 0.07 }
+        for provider in IslandProvider.allCases {
+            let shades = try [0.24, 0.42, 0.62, 0.98].map { try channels(theme.shade(for: provider, strength: $0)) }
+            let distance = zip(shades[0], emptyDay).reduce(0) { $0 + abs($1.0 - $1.1) }
+            let lightness = shades.map { $0[0] * 0.2126 + $0[1] * 0.7152 + $0[2] * 0.0722 }
+            guard distance > 0.2, zip(lightness, lightness.dropFirst()).allSatisfy({ $0 < $1 }) else {
+                throw WeeklyCardExportError.renderingFailed
+            }
+        }
     }
 
     static func verify(_ data: Data, format: WeeklyCardFormat, tier: WeeklyCardTier) throws {
