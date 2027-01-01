@@ -28,10 +28,11 @@ struct WeeklyCardReveal {
 
 extension View {
     /// Content comes into focus where it stands, the way the Dynamic Island swaps its contents.
+    /// Never fully hidden, because a first drawing is slow and would stall the motion halfway.
     func materialized(_ amount: Double) -> some View {
         scaleEffect(0.88 + 0.12 * amount)
-            .blur(radius: 8 * max(0, 1 - amount))
-            .opacity(amount)
+            .blur(radius: amount > 0 ? 8 * max(0, 1 - amount) : 0)
+            .opacity(max(amount, 0.002))
     }
 }
 
@@ -90,8 +91,7 @@ struct WeeklyUsageCard: View {
                     WeeklyContributionChart(snapshot: snapshot, theme: theme, sweep: reveal.sweep)
                 }
             }
-                // Never fully hidden: the charts' first drawing is slow, so it happens before anything moves.
-                .materialized(max(reveal.charts, 0.002))
+                .materialized(reveal.charts)
                 .frame(maxHeight: .infinity)
                 .padding(.top, spacing.chartTop)
                 .padding(.bottom, spacing.chartBottom)
@@ -140,7 +140,7 @@ struct WeeklyUsageCard: View {
 
             if metric == .apiValue {
                 moneyHeadline
-                    .opacity(reveal.charts)
+                    .materialized(reveal.charts)
                     .frame(height: compact ? 82 : 126, alignment: .leading)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.top, compact ? 2 : 8)
@@ -164,7 +164,7 @@ struct WeeklyUsageCard: View {
                 .lineLimit(1)
                 .minimumScaleFactor(0.5)
                 .padding(.vertical, compact ? 0 : 2)
-                .opacity(reveal.charts)
+                .materialized(reveal.charts)
             }
 
             HStack(spacing: 0) {
