@@ -391,7 +391,7 @@ private struct WeeklyValueFlow: View {
                              with: .color(theme.foreground))
             }
             if let end = tip(of: ridge, at: inset + width * sweep) {
-                context.fill(Path(ellipseIn: CGRect(x: end.x - 4, y: end.y - 4, width: 8, height: 8)),
+                context.fill(Path(ellipseIn: CGRect(x: end.x - 4, y: min(end.y, size.height - 4) - 4, width: 8, height: 8)),
                              with: .color(theme.foreground))
             }
         }

@@ -26,7 +26,9 @@ final class WeeklyCardWindowController: NSWindowController {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
 
-    func show(period: WeeklyCardPeriod = .lastSevenDays, refresh: Bool = true) {
+    var isShowing: Bool { window?.isVisible == true }
+
+    func show(period: WeeklyCardPeriod = .lastSevenDays, refresh: Bool = true, on screen: NSScreen? = nil) {
         if !AppEnvironment.isDemo {
             let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""
             WeeklyCardLaunchGate(defaults: .standard).complete(version: version)
@@ -37,6 +39,7 @@ final class WeeklyCardWindowController: NSWindowController {
             // The identity makes a new opening period replace the state left by an earlier one.
             hosting.rootView = AnyView(WeeklyCardStudio(period: period).id(period))
             if refresh { CostStore.shared.refresh() }
+            if let screen { window?.setFrameOrigin(screen.visibleFrame.origin) }
             window?.center()
         }
         NSApp.activate(ignoringOtherApps: true)
