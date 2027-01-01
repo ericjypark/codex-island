@@ -66,8 +66,10 @@ final class YearRecapStageController {
                 self?.backdrop?.orderOut(nil)
                 self?.window = nil
                 self?.backdrop = nil
-                // Switching apps stalls the fade, so it waits until here. An accessory app
-                // never owns the menu bar, so its owner is the app the user was in.
+            }
+            // Switching apps stalls drawing, so it waits until the windows are gone. An accessory
+            // app never owns the menu bar, so its owner is the app the user was in.
+            DispatchQueue.main.async {
                 if !WeeklyCardWindowController.shared.isShowing {
                     NSWorkspace.shared.menuBarOwningApplication?.activate(options: [])
                 }
@@ -96,6 +98,8 @@ struct YearRecapStage: View {
             let available = geometry.size.height - notch.height
             let fit = min(1, (available - controlsHeight - gap * 3) / format.size.height)
             let hidden = min(fit, notch.width * 0.9 / format.size.width)
+            // Past the screen edge with its glow, so nothing shows below the notch before or after.
+            let parked = -format.size.height * hidden / 2 - 60 * hidden
             let center = notch.height + (available - controlsHeight - gap) / 2
             ZStack {
                 Color.black.opacity(presented ? 0.45 : 0.01)
@@ -106,7 +110,7 @@ struct YearRecapStage: View {
                     .shadow(color: .black.opacity(0.35), radius: 24, y: 16)
                     .scaleEffect(presented ? fit : hidden)
                     .position(x: geometry.size.width / 2,
-                              y: presented ? center : notch.height - format.size.height * hidden / 2)
+                              y: presented ? center : parked)
                 controls
                     .opacity(finished ? 1 : 0)
                     .position(x: geometry.size.width / 2, y: center + format.size.height * fit / 2 + gap + controlsHeight / 2)

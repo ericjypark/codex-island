@@ -39,8 +39,12 @@ final class WeeklyCardWindowController: NSWindowController {
             // The identity makes a new opening period replace the state left by an earlier one.
             hosting.rootView = AnyView(WeeklyCardStudio(period: period).id(period))
             if refresh { CostStore.shared.refresh() }
-            if let screen { window?.setFrameOrigin(screen.visibleFrame.origin) }
-            window?.center()
+            if let screen, let size = window?.frame.size {
+                window?.setFrameOrigin(NSPoint(x: screen.visibleFrame.midX - size.width / 2,
+                                               y: screen.visibleFrame.midY - size.height / 2))
+            } else {
+                window?.center()
+            }
         }
         NSApp.activate(ignoringOtherApps: true)
         showWindow(nil)
