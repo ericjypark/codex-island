@@ -9,12 +9,14 @@ struct YearRecapLayout: Equatable {
 
     let rest: CGSize
     let notch: CGSize
+    let pillSlotWidth: CGFloat
     let screen: CGSize
     let card: CGRect
 
-    init(rest: CGSize, notch: CGSize, screen: CGSize, card: CGSize) {
+    init(rest: CGSize, notch: CGSize, screen: CGSize, card: CGSize, pillSlotWidth: CGFloat = 0) {
         self.rest = rest
         self.notch = notch
+        self.pillSlotWidth = pillSlotWidth
         self.screen = screen
         let available = screen.height - notch.height - Self.controlsHeight - Self.gap
         let scale = min(1, (available - Self.gap * 2) / card.height)
@@ -120,6 +122,7 @@ struct YearRecapPose: Equatable {
     var compact = 0.0
     var shadow = 0.0
     var introYear = 0.0
+    var indicators = 0.0
     var controls = 0.0
     var film = YearRecapFilmPose()
     /// What the card adds to the film once it has landed.
@@ -291,8 +294,8 @@ enum YearRecapMotion {
     /// left as it was found. Starts from wherever the opening was.
     static func closing(_ time: Double, from start: YearRecapPose, _ layout: YearRecapLayout) -> YearRecapPose {
         var pose = start
-        let leaving = 1 - ease(time, 0.50, 0.64)
-        if start.card.maxY > layout.rest.height {
+        let hasDropped = start.card.maxY > layout.rest.height
+        if hasDropped {
             let shrink = spring(time, response: 0.32, damping: 0.94)
             let rise = spring(time - 0.24, response: 0.36, damping: 0.96)
             pose.card = mix(mix(start.card, layout.drop, shrink), layout.tileFrame(x: 0), rise)
@@ -304,14 +307,19 @@ enum YearRecapMotion {
                       reach: held ? 1 : ease(time, caught - 0.10, caught))
             pose.liquid.pull = mix(start.liquid.pull, pose.liquid.pull, ease(time, 0, 0.12))
         }
+        // Contact pushes the sides apart. The marks travel with them and settle before the window handoff.
+        let spread = ease(time, caught - 0.06, caught + (layout.pillSlotWidth > 0 ? 0.16 : 0.20))
+        let rebound = bump(time, caught + 0.14, caught + 0.44)
         pose.liquid.island = CGSize(
-            width: mix(start.wings, layout.rest.width, ease(time, 0, 0.3)) + 40 * bump(time, 0.38, 0.72),
+            width: mix(start.wings, layout.rest.width, spread) + 12 * rebound,
             height: mix(start.liquid.island.height, layout.rest.height, ease(time, 0, 0.2)))
+        pose.indicators = ease(time, caught, caught + 0.22)
         // The film has been still for a while by now, and waking it up would stall the first frames.
         pose.whole = start.film.gather == 1
         pose.cover = mix(start.cover, 1, ease(time, 0, 0.09))
         pose.logo = mix(start.logo, 1, ease(time, 0.05, 0.17))
-        pose.compact = start.compact * leaving
+        // Cancelling before the drop leaves the tile in the left mark's slot.
+        pose.compact = start.compact * (1 - (hasDropped ? ease(time, 0.50, 0.64) : ease(time, 0, caught)))
         pose.shadow = start.shadow * (1 - ease(time, 0, 0.18))
         pose.introYear = start.introYear * (1 - ease(time, 0, 0.1))
         pose.controls = start.controls * (1 - ease(time, 0, 0.1))

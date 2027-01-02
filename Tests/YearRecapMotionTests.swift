@@ -12,15 +12,15 @@ struct YearRecapMotionTests {
     }
 
     static func main() {
-        let displays: [(name: String, rest: CGSize, notch: CGSize, screen: CGSize)] = [
-            ("notched display", CGSize(width: 261, height: 32), CGSize(width: 185, height: 32), CGSize(width: 1512, height: 982)),
-            ("small display", CGSize(width: 226, height: 24), CGSize(width: 150, height: 24), CGSize(width: 1280, height: 720)),
-            ("display without a notch", CGSize(width: 176, height: 24), CGSize(width: 100, height: 24), CGSize(width: 1280, height: 720)),
-            ("island pinned open", CGSize(width: 373, height: 38), CGSize(width: 185, height: 38), CGSize(width: 1728, height: 1117))
+        let displays: [(name: String, rest: CGSize, notch: CGSize, screen: CGSize, pill: CGFloat)] = [
+            ("notched display", CGSize(width: 261, height: 32), CGSize(width: 185, height: 32), CGSize(width: 1512, height: 982), 0),
+            ("small display", CGSize(width: 226, height: 24), CGSize(width: 150, height: 24), CGSize(width: 1280, height: 720), 0),
+            ("display without a notch", CGSize(width: 176, height: 24), CGSize(width: 100, height: 24), CGSize(width: 1280, height: 720), 0),
+            ("island pinned open", CGSize(width: 373, height: 38), CGSize(width: 185, height: 38), CGSize(width: 1728, height: 1117), 56)
         ]
         for display in displays {
             let layout = YearRecapLayout(rest: display.rest, notch: display.notch, screen: display.screen,
-                                         card: CGSize(width: 540, height: 675))
+                                         card: CGSize(width: 540, height: 675), pillSlotWidth: display.pill)
             check(layout, on: display.name, screen: display.screen)
         }
         checkSpring()
@@ -54,7 +54,7 @@ struct YearRecapMotionTests {
         checkDrop(layout, name)
         checkFilm(layout, name)
         checkFlow(opening, layout, "\(name) opening")
-        expect(opening.allSatisfy { !$0.whole }, "\(name): nothing is swapped while the card stands still")
+        expect(opening.allSatisfy { !$0.whole && $0.indicators == 0 }, "\(name): no swap or returning indicators during playback")
 
         for start in [0.05, 0.6, 1.2, YearRecapMotion.drop + 0.1, YearRecapMotion.pinch - 0.03, YearRecapMotion.pinch + 0.1,
                       YearRecapMotion.flood + 0.3, YearRecapMotion.titleStart + 0.5, YearRecapMotion.sweepStart + 3,
@@ -71,6 +71,11 @@ struct YearRecapMotionTests {
                    && zip(outline(closing[0], visible), outline(from, visible)).allSatisfy { abs($0 - $1) < 0.5 },
                    "\(name): closing at \(start)s continues from the current shape")
             checkFlow([from] + closing, layout, "\(name) closing at \(start)s")
+            expect(closing.allSatisfy { $0.indicators == 0 || ($0.introYear == 0 && ($0.compact == 0 || abs($0.card.midX) < 0.5)) },
+                   "\(name): closing at \(start)s clears the intro tile before the marks return")
+            let handoff = closing.filter { $0.indicators > 0 && $0.mass < 1 }
+            expect(!handoff.isEmpty && handoff.allSatisfy { $0.indicators == 1 && $0.wings == layout.rest.width && !$0.hidesIsland },
+                   "\(name): returning marks align with the live island throughout the crossfade")
             expect(closing.allSatisfy { $0.whole == (start >= timeline.yearEnd) }, "\(name): closing at \(start)s keeps the year in sight")
             expect(!end.hidesIsland && !end.backdrop, "\(name): closing at \(start)s leaves the island and the screen visible")
         }
@@ -80,6 +85,12 @@ struct YearRecapMotionTests {
         expect(caught > 0 && closing[caught].card.width < layout.drop.width * 1.2
                && closing[caught].radius >= closing[caught].card.width / 2 && neck(closing[caught]) < 12,
                "\(name): the card is a round drop again by the time the island catches it, \(closing[caught].card.width) wide with a \(neck(closing[caught])) neck")
+        let emerging = closing.filter { $0.indicators > 0 && $0.indicators < 1 }
+        expect(closing[caught].indicators < 0.01 && emerging.count >= 20
+               && emerging.contains { $0.indicators > 0.25 && $0.wings < layout.rest.width && $0.card.maxY > layout.rest.height },
+               "\(name): the marks travel outward while the drop is merging")
+        expect(zip(closing, closing.dropFirst()).allSatisfy { (0...0.07).contains($1.indicators - $0.indicators) },
+               "\(name): the marks brighten steadily without flashing")
     }
 
     static func outline(_ pose: YearRecapPose, _ bottom: CGFloat) -> [CGFloat] {

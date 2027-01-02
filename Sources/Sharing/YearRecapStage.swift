@@ -36,7 +36,8 @@ final class YearRecapStageController {
             card: card, year: YearRecapYear(card: card),
             layout: { [model = island.model] in
                 YearRecapLayout(rest: model.size, notch: CGSize(width: model.notch.width, height: model.notch.height),
-                                screen: screen.frame.size, card: WeeklyCardFormat.feed.size)
+                                screen: screen.frame.size, card: WeeklyCardFormat.feed.size,
+                                pillSlotWidth: model.state == .peek ? model.pillSlotWidth : 0)
             },
             // Fades rather than switches, because the island's glow reaches past the black that covers it.
             // It is only ever partly visible under solid black, or the desktop would show through both.
@@ -156,6 +157,18 @@ struct YearRecapScene: View, Animatable {
                     .onTapGesture { if openClock >= year.timeline.yearEnd { onDismiss() } }
                 if pose.mass > 0 {
                     YearRecapLiquidShape(liquid: pose.liquid).fill(.black)
+                        .overlay(alignment: .top) {
+                            if pose.indicators > 0 {
+                                IslandIndicators(height: layout.notch.height, pillSlotWidth: layout.pillSlotWidth)
+                                    .frame(width: pose.wings, height: layout.notch.height)
+                                    .blur(radius: 2 * (1 - pose.indicators))
+                                    .opacity(pose.indicators)
+                                    .allowsHitTesting(false)
+                                    .accessibilityHidden(true)
+                            }
+                        }
+                        // Fade the marks and their black backing as one, so the real marks never dim between them.
+                        .compositingGroup()
                         .opacity(pose.mass)
                 }
                 if pose.introYear > 0 {

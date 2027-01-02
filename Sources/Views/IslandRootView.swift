@@ -4,7 +4,6 @@ import AppKit
 struct IslandRootView: View {
     @ObservedObject var model: IslandModel
     var tracksHover: Bool = true
-    @ObservedObject private var visibility = ProviderVisibilityStore.shared
     @ObservedObject private var alwaysShow = AlwaysShowUsageStore.shared
     @State private var hovering = false
     @State private var contentVisible = false
@@ -81,47 +80,9 @@ struct IslandRootView: View {
                             .allowsHitTesting(false)
                     }
                 }
-                .overlay(alignment: .topLeading) {
+                .overlay {
                     if model.state != .expanded {
-                        ProviderMark(provider: visibility.left)
-                            .padding(.leading, logoEdgePadding)
-                            .padding(.top, max(0, (model.notch.height - 20) / 2))
-                    }
-                }
-                .overlay(alignment: .topTrailing) {
-                    if model.state != .expanded {
-                        if let right = visibility.right {
-                            ProviderMark(provider: right)
-                                .padding(.trailing, logoEdgePadding)
-                                .padding(.top, max(0, (model.notch.height - 20) / 2))
-                        } else {
-                            PeekPillOverlay(provider: visibility.left, isLeft: false,
-                                topPadding: 0, pillsVisible: true,
-                                contents: .gauge, edgePadding: logoEdgePadding, slotWidth: 20,
-                                availableHeight: model.notch.height,
-                                gaugeProgress: model.state == .peek ? 1 : 0)
-                        }
-                    }
-                }
-                .overlay(alignment: .topLeading) {
-                    if model.state != .expanded {
-                        PeekPillOverlay(provider: visibility.left, isLeft: true,
-                            topPadding: 0, pillsVisible: true,
-                            contents: visibility.right == nil ? .reset : .stacked,
-                            edgePadding: 9,
-                            slotWidth: model.state == .peek ? model.pillSlotWidth - 14 : 0,
-                            availableHeight: model.notch.height,
-                            showsResetCaption: model.notch.height >= 32,
-                            revealProgress: model.state == .peek ? 1 : 0)
-                    }
-                }
-                .overlay(alignment: .topTrailing) {
-                    if model.state != .expanded, let right = visibility.right {
-                        PeekPillOverlay(provider: right, isLeft: false,
-                            topPadding: 0, pillsVisible: true, contents: .stacked, edgePadding: 9,
-                            slotWidth: model.state == .peek ? model.pillSlotWidth - 14 : 0,
-                            availableHeight: model.notch.height,
-                            revealProgress: model.state == .peek ? 1 : 0)
+                        IslandIndicators(height: model.notch.height, pillSlotWidth: model.state == .peek ? model.pillSlotWidth : 0)
                     }
                 }
                 .contentShape(IslandShape())
@@ -347,18 +308,51 @@ struct IslandRootView: View {
         case .expanded: return L10n.tr("Swipe to change pages.")
         }
     }
+}
 
-    /// Logo's distance from the silhouette's leading/trailing edge. In
-    /// `.peek` we offset the logo inward by `pillSlotWidth` so it stays
-    /// physically pinned to its compact position while the silhouette grows
-    /// outward — leaving the new outboard space for the percentage pill.
-    /// Compact and expanded keep the logo at the silhouette edge (existing
-    /// behavior; expanded panel layout depends on it).
-    private var logoEdgePadding: CGFloat {
-        switch model.state {
-        case .compact, .expanded: return 9
-        case .peek:               return model.pillSlotWidth + 9
-        }
+/// The live island and the returning recap must place the same marks and gauge on the same pixels.
+struct IslandIndicators: View {
+    let height: CGFloat
+    let pillSlotWidth: CGFloat
+    @ObservedObject private var visibility = ProviderVisibilityStore.shared
+
+    var body: some View {
+        // Each pill grows outboard of its mark, leaving the mark pinned next to the notch.
+        let logoEdgePadding = pillSlotWidth + 9
+        Color.clear
+            .overlay(alignment: .topLeading) {
+                ProviderMark(provider: visibility.left)
+                    .padding(.leading, logoEdgePadding)
+                    .padding(.top, max(0, (height - 20) / 2))
+            }
+            .overlay(alignment: .topTrailing) {
+                if let right = visibility.right {
+                    ProviderMark(provider: right)
+                        .padding(.trailing, logoEdgePadding)
+                        .padding(.top, max(0, (height - 20) / 2))
+                } else {
+                    PeekPillOverlay(provider: visibility.left, isLeft: false,
+                        topPadding: 0, pillsVisible: true,
+                        contents: .gauge, edgePadding: logoEdgePadding, slotWidth: 20,
+                        availableHeight: height, gaugeProgress: pillSlotWidth > 0 ? 1 : 0)
+                }
+            }
+            .overlay(alignment: .topLeading) {
+                pill(provider: visibility.left, isLeft: true)
+            }
+            .overlay(alignment: .topTrailing) {
+                if let right = visibility.right {
+                    pill(provider: right, isLeft: false)
+                }
+            }
+    }
+
+    private func pill(provider: IslandProvider, isLeft: Bool) -> some View {
+        PeekPillOverlay(provider: provider, isLeft: isLeft,
+            topPadding: 0, pillsVisible: true,
+            contents: visibility.right == nil ? .reset : .stacked, edgePadding: 9,
+            slotWidth: max(0, pillSlotWidth - 14), availableHeight: height,
+            showsResetCaption: height >= 32, revealProgress: pillSlotWidth > 0 ? 1 : 0)
     }
 }
 
