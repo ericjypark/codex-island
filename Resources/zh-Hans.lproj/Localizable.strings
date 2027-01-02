@@ -305,8 +305,9 @@
 "Period" = "时间范围";
 "Last 30 days" = "最近 30 天";
 "This year" = "今年";
+"Last year" = "去年";
 "All time" = "全部时间";
-"Last 7 days and Last 30 days include today plus the previous 6 or 29 days. This year runs through today. All time includes all saved usage records on this Mac." = "最近 7 天和最近 30 天包含今天，以及之前的 6 天或 29 天。今年统计至今天。全部时间包含此 Mac 上保存的所有用量记录。";
+"Last 7 days and Last 30 days include today plus the previous 6 or 29 days. This year runs through today. Last year is the full previous calendar year. All time includes all saved usage records on this Mac." = "最近 7 天和最近 30 天包含今天，以及之前的 6 天或 29 天。今年统计至今天。去年为上一个完整自然年。全部时间包含此 Mac 上保存的所有用量记录。";
 "Gathering your usage…" = "正在汇总用量…";
 "No usage in this period." = "此时间段内没有使用记录。";
 "No recorded tokens in this period. Try another period or include more providers." = "此时间范围内没有 token 记录。请尝试其他时间范围或选择更多服务商。";
@@ -411,3 +412,8 @@
 "Muse Code did not include usage limits in this response. Try again after using Muse Code." = "Muse Code 本次响应未提供用量限额。使用 Muse Code 后请重试。";
 "Muse Code local token history is not supported yet" = "暂不支持 Muse Code 的本地 token 历史记录";
 "Last reading - refresh failed" = "上次读数 - 刷新失败";
+"Share or customize" = "分享或自定义";
+"Close" = "关闭";
+"%@ Recap is here!" = "%@ 年度回顾来了！";
+"%@ Recap" = "%@ 年度回顾";
+"Open %@ Recap" = "打开 %@ 年度回顾";

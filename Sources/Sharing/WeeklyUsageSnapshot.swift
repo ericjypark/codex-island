@@ -42,7 +42,7 @@ struct WeeklyValueMilestone {
         case .lastThreeMonths:
             return minimumAmount >= 1_000_000_000 ? "Billions. 3 months."
                 : headline.replacingOccurrences(of: "-figure week.", with: " figures. 3 months.")
-        case .thisYear: return headline.replacingOccurrences(of: "week", with: "year")
+        case .thisYear, .lastYear: return headline.replacingOccurrences(of: "week", with: "year")
         case .allTime:
             return minimumAmount >= 1_000_000_000 ? "Billions. All time."
                 : headline.replacingOccurrences(of: "week", with: "total")
@@ -51,7 +51,7 @@ struct WeeklyValueMilestone {
 }
 
 enum WeeklyCardPeriod: String, CaseIterable, Identifiable {
-    case lastSevenDays, lastThirtyDays, lastThreeMonths, thisYear, allTime
+    case lastSevenDays, lastThirtyDays, lastThreeMonths, thisYear, lastYear, allTime
 
     var id: String { rawValue }
     var title: String {
@@ -60,26 +60,29 @@ enum WeeklyCardPeriod: String, CaseIterable, Identifiable {
         case .lastThirtyDays: return "Last 30 days"
         case .lastThreeMonths: return "Last 3 months"
         case .thisYear: return "This year"
+        case .lastYear: return "Last year"
         case .allTime: return "All time"
         }
     }
 
-    var tokenHeadline: String {
+    func tokenHeadline(year: Int) -> String {
         switch self {
         case .lastSevenDays: return "My week with AI."
         case .lastThirtyDays: return "30 days with AI."
         case .lastThreeMonths: return "Three months with AI."
         case .thisYear: return "My year with AI."
+        case .lastYear: return "My \(year) with AI."
         case .allTime: return "My AI journey."
         }
     }
 
-    var valueQualifier: String {
+    func valueQualifier(year: Int) -> String {
         switch self {
         case .lastSevenDays: return "In just 7 days."
         case .lastThirtyDays: return "In just 30 days."
         case .lastThreeMonths: return "In just 3 months."
         case .thisYear: return "This year so far."
+        case .lastYear: return "In \(year)."
         case .allTime: return "All time."
         }
     }
@@ -89,7 +92,7 @@ enum WeeklyCardPeriod: String, CaseIterable, Identifiable {
         case .lastSevenDays: return "Your week. Your card."
         case .lastThirtyDays: return "Your 30 days. Your card."
         case .lastThreeMonths: return "Your AI. Your card."
-        case .thisYear: return "Your year. Your card."
+        case .thisYear, .lastYear: return "Your year. Your card."
         case .allTime: return "Your AI. Your card."
         }
     }
@@ -107,6 +110,10 @@ enum WeeklyCardPeriod: String, CaseIterable, Identifiable {
             start = calendar.date(byAdding: .month, value: -3, to: end) ?? today
         case .thisYear:
             start = calendar.dateInterval(of: .year, for: today)?.start ?? today
+        case .lastYear:
+            let yearStart = calendar.dateInterval(of: .year, for: today)?.start ?? today
+            return DateInterval(start: calendar.date(byAdding: .year, value: -1, to: yearStart) ?? yearStart,
+                                end: yearStart)
         case .allTime:
             start = min(today, calendar.startOfDay(for: earliestRecord ?? today))
         }
@@ -114,10 +121,23 @@ enum WeeklyCardPeriod: String, CaseIterable, Identifiable {
     }
 
     func needsExtendedHistory(now: Date, calendar: Calendar) -> Bool {
-        if self == .allTime { return true }
+        if self == .allTime || self == .lastYear { return true }
         guard self == .lastThirtyDays || self == .lastThreeMonths else { return false }
         let yearStart = calendar.dateInterval(of: .year, for: now)?.start ?? now
         return interval(now: now, calendar: calendar).start < yearStart
+    }
+}
+
+extension Calendar {
+    /// Last year means January to December, and the year the recap remembers has to stay the same
+    /// after a switch to a calendar that counts years differently.
+    var gregorian: Calendar {
+        guard identifier != .gregorian else { return self }
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = timeZone
+        calendar.locale = locale
+        calendar.firstWeekday = firstWeekday
+        return calendar
     }
 }
 
@@ -126,9 +146,14 @@ struct WeeklyUsageSnapshot {
         let date: Date
         let tokens: [IslandProvider: Int]
         let dollars: [IslandProvider: Double]
+        let unpricedTokens: Int
         var id: Date { date }
         var total: Int { tokens.values.reduce(0, +) }
         var totalDollars: Double { dollars.values.reduce(0, +) }
+        var leadingProvider: IslandProvider? {
+            guard let most = tokens.values.max(), most > 0 else { return nil }
+            return IslandProvider.allCases.first { tokens[$0] == most }
+        }
 
         func value(for provider: IslandProvider, metric: WeeklyCardMetric) -> Double {
             metric == .apiValue ? dollars[provider] ?? 0 : Double(tokens[provider] ?? 0)
@@ -158,7 +183,10 @@ struct WeeklyUsageSnapshot {
     func valueMilestone(for quote: CurrencyQuote) -> WeeklyValueMilestone? {
         .earned(amount: quote.converted(usd: totalDollars))
     }
-    var valueHeadline: String { valueMilestone?.headline(for: period) ?? period.tokenHeadline }
+    private var year: Int { calendar.component(.year, from: interval.start) }
+    var tokenHeadline: String { period.tokenHeadline(year: year) }
+    var valueQualifier: String { period.valueQualifier(year: year) }
+    var valueHeadline: String { valueMilestone?.headline(for: period) ?? tokenHeadline }
     func valueChallenge(for quote: CurrencyQuote = .usd) -> String {
         valueMilestone(for: quote) == nil ? "What does yours look like?" : "Can you top this?"
     }
@@ -184,12 +212,14 @@ struct WeeklyUsageSnapshot {
         isDemo: Bool = false,
         hasPartialRecords: Bool = false
     ) -> WeeklyUsageSnapshot {
+        let calendar = period == .lastYear ? calendar.gregorian : calendar
         let earliestRecord = included.flatMap { buckets[$0] ?? [] }
             .filter { $0.tokens > 0 && $0.dayStart <= now }.map(\.dayStart).min()
         let interval = period.interval(now: now, calendar: calendar, earliestRecord: earliestRecord)
         var totals: [Date: [IslandProvider: Int]] = [:]
         var dollars: [Date: [IslandProvider: Double]] = [:]
         var unpriced: [IslandProvider: Int] = [:]
+        var unpricedByDay: [Date: Int] = [:]
         var recoveredTokens = 0
         for provider in IslandProvider.allCases where included.contains(provider) {
             for bucket in buckets[provider] ?? [] {
@@ -198,18 +228,21 @@ struct WeeklyUsageSnapshot {
                 let tokens = max(0, bucket.tokens)
                 recoveredTokens += min(tokens, max(0, bucket.recoveredTokens ?? 0))
                 totals[day, default: [:]][provider, default: 0] += tokens
+                let unknown: Int
                 if let amount = bucket.dollars, amount.isFinite, amount >= 0 {
                     dollars[day, default: [:]][provider, default: 0] += amount
-                    unpriced[provider, default: 0] += min(tokens, max(0, bucket.unpricedTokens ?? 0))
+                    unknown = min(tokens, max(0, bucket.unpricedTokens ?? 0))
                 } else {
-                    unpriced[provider, default: 0] += tokens
+                    unknown = tokens
                 }
+                unpriced[provider, default: 0] += unknown
+                if unknown > 0 { unpricedByDay[day, default: 0] += unknown }
             }
         }
         let dayCount = max(1, calendar.dateComponents([.day], from: interval.start, to: interval.end).day ?? 1)
         let days = (0..<dayCount).map { offset in
             let date = calendar.date(byAdding: .day, value: offset, to: interval.start) ?? interval.start
-            return Day(date: date, tokens: totals[date] ?? [:], dollars: dollars[date] ?? [:])
+            return Day(date: date, tokens: totals[date] ?? [:], dollars: dollars[date] ?? [:], unpricedTokens: unpricedByDay[date] ?? 0)
         }
         let providers = IslandProvider.allCases.compactMap { provider -> ProviderTotal? in
             let tokens = days.reduce(0) { $0 + ($1.tokens[provider] ?? 0) }
@@ -266,6 +299,61 @@ struct WeeklyUsageSnapshot {
         }
     }
 
+    var showsContributions: Bool { period == .lastYear }
+
+    func contributionCell(at dayIndex: Int) -> (column: Int, row: Int) {
+        let weekday = calendar.component(.weekday, from: interval.start)
+        let slot = (weekday - calendar.firstWeekday + 7) % 7 + dayIndex
+        return (slot / 7, slot % 7)
+    }
+
+    /// Which days belong to each month.
+    var months: [Range<Int>] {
+        let starts = days.indices.filter { $0 == 0 || calendar.component(.day, from: days[$0].date) == 1 }
+        return zip(starts, starts.dropFirst() + [days.count]).map { $0..<$1 }
+    }
+
+    struct UsageTotal {
+        var tokens = 0, unpricedTokens = 0, activeDays = 0
+        var dollars = 0.0
+
+        mutating func add(_ day: Day) {
+            let count = day.total
+            tokens += count
+            unpricedTokens += day.unpricedTokens
+            activeDays += count > 0 ? 1 : 0
+            dollars += day.totalDollars
+        }
+
+        func amount(for metric: WeeklyCardMetric) -> Double {
+            metric == .tokens ? Double(tokens) : dollars
+        }
+    }
+
+    struct Month {
+        let start: Date
+        let usage, toDate: UsageTotal
+        let tokensByProvider: [IslandProvider: Int]
+
+        var tokenRange: ClosedRange<Int> { (toDate.tokens - usage.tokens)...toDate.tokens }
+    }
+
+    var monthlyTotals: [Month] {
+        var running = UsageTotal()
+        return months.map { range in
+            var usage = UsageTotal()
+            var providers: [IslandProvider: Int] = [:]
+            for day in days[range] {
+                usage.add(day)
+                running.add(day)
+                for (provider, tokens) in day.tokens where tokens > 0 {
+                    providers[provider, default: 0] += tokens
+                }
+            }
+            return Month(start: days[range.lowerBound].date, usage: usage, toDate: running, tokensByProvider: providers)
+        }
+    }
+
     var chartLabelDayIndices: [Int] {
         if days.count <= 7 { return Array(days.indices) }
         return (1...5).map { max(0, Int((Double(days.count) * Double($0) / 5).rounded()) - 1) }
@@ -286,13 +374,13 @@ struct WeeklyUsageSnapshot {
     func shareText(metric: WeeklyCardMetric = .tokens, quote: CurrencyQuote = .usd) -> String {
         let stack = providers.map(\.provider.name).joined(separator: " + ")
         let demoLabel = period == .lastSevenDays ? "Demo week" : "Demo \(period.title.lowercased())"
-        let qualifier = isDemo ? demoLabel : String(period.tokenHeadline.dropLast())
+        let qualifier = isDemo ? demoLabel : String(tokenHeadline.dropLast())
         let caveat = (hasPartialRecords ? " Partial local records." : "")
             + (hasRecoveredHistory ? " Includes recovered daily totals on their original dates." : "")
         if metric == .apiValue {
             let pricing = hasPartialPricing ? " Some tokens have no known price." : ""
             let timeframe = period == .lastThreeMonths ? "over the last 3 months" : "in \(durationLabel)"
-            let headline = quote.currency == .usd ? valueHeadline : period.tokenHeadline
+            let headline = quote.currency == .usd ? valueHeadline : tokenHeadline
             let amount = quote.formatted(usd: totalDollars)
             let currencyNote = quote.currency == .usd ? "USD" : "\(quote.currency.rawValue), converted from USD"
             return """
@@ -346,11 +434,7 @@ struct WeeklyUsageSnapshot {
                 if raw < 1 { continue }
                 value = (raw * 10).rounded(.down) / 10
             }
-            let formatter = NumberFormatter()
-            formatter.locale = Locale(identifier: "en_US")
-            formatter.numberStyle = .decimal
-            formatter.maximumFractionDigits = 1
-            return (formatter.string(from: NSNumber(value: value)) ?? "0", unit)
+            return (value.formatted(.number.locale(Locale(identifier: "en_US")).precision(.fractionLength(0...1))), unit)
         }
         return (String(count), "")
     }

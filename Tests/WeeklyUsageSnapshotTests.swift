@@ -94,7 +94,7 @@ struct WeeklyUsageSnapshotTests {
                "both sharing captions identify the rolling thirty-day period")
         expect(year.start == date("2026-01-01 00:00") && year.end == date("2026-09-11 00:00"),
                "this year begins January first and ends after today")
-        expect(WeeklyCardPeriod.allCases.map(\.title) == ["Last 7 days", "Last 30 days", "Last 3 months", "This year", "All time"],
+        expect(WeeklyCardPeriod.allCases.map(\.title) == ["Last 7 days", "Last 30 days", "Last 3 months", "This year", "Last year", "All time"],
                "period selection contains exactly the five agreed ranges")
         expect(WeeklyUsageSnapshot.make(buckets: [:], now: now, calendar: calendar).interval == recent,
                "the default snapshot covers the rolling seven-day window")
@@ -357,6 +357,9 @@ struct WeeklyUsageSnapshotTests {
         let partial = WeeklyUsageSnapshot.make(buckets: partialBuckets, now: now, calendar: calendar)
         expect(partial.hasPartialPricing && partial.valueSuffix == "+" && partial.hasPricedUsage,
                "unpriced models produce an explicit lower-bound estimate")
+        let unread = WeeklyUsageSnapshot.make(buckets: pricedBuckets, now: now, calendar: calendar, hasPartialRecords: true)
+        expect(!unread.hasPartialPricing && unread.valueSuffix == "+" && priced.valueSuffix.isEmpty,
+               "records that could not be read mark the value as a lower bound too")
         expect(partial.valueMilestone?.label == "$1K", "unpriced tokens cannot inflate the earned milestone")
         expect(partial.tier(for: .apiValue) == .black && summary.tier(for: .apiValue) == .white,
                "unpriced tokens and legacy caches cannot inflate the money color tier")
@@ -400,8 +403,125 @@ struct WeeklyUsageSnapshotTests {
         expect(!excludedRecovery.hasRecoveredHistory, "excluded providers do not show a recovery note")
         let recoveryRoundTrip = try JSONDecoder().decode(DailyTokenBucket.self, from: JSONEncoder().encode(recoveredBucket))
         expect(recoveryRoundTrip.recoveredTokens == 1000, "recovery attribution survives the display cache")
+        testLastYear(calendar: calendar, date: date, bucket: bucket)
         testLaunchGate()
+        testRecapGate(calendar: calendar, date: date)
         print("PASS: \(assertions) weekly-card assertions")
+    }
+
+    static func testLastYear(calendar: Calendar, date: (String) -> Date, bucket: (String, Int) -> DailyTokenBucket) {
+        let newYear = date("2027-01-01 00:00")
+        let interval = WeeklyCardPeriod.lastYear.interval(now: newYear, calendar: calendar)
+        expect(interval.start == date("2026-01-01 00:00") && interval.end == newYear,
+               "last year is the complete previous calendar year from its first midnight")
+        expect(WeeklyCardPeriod.lastYear.interval(now: date("2027-12-31 23:59"), calendar: calendar) == interval,
+               "last year stays fixed until the next New Year")
+        expect(WeeklyCardPeriod.lastYear.needsExtendedHistory(now: newYear, calendar: calendar),
+               "last year reads beyond the year-to-date history kept in memory")
+        let card = WeeklyUsageSnapshot.make(buckets: [
+            .claude: [bucket("2025-12-31 00:00", 1), bucket("2026-01-01 00:00", 200), bucket("2026-07-04 00:00", 300)],
+            .codex: [bucket("2026-12-31 00:00", 400), bucket("2027-01-01 00:00", 1000)]
+        ], period: .lastYear, now: date("2027-01-01 13:00"), calendar: calendar)
+        expect(card.days.count == 365 && card.totalTokens == 900 && card.activeDays == 3,
+               "last year keeps both boundary days and excludes the years around it")
+        expect(card.dateLabel == "Jan 1 – Dec 31, 2026", "last year ends on December 31, not today")
+        expect(card.tokenHeadline == "My 2026 with AI." && card.valueQualifier == "In 2026.",
+               "the card names the year it covers")
+        expect(card.shareText().contains("My 2026 with AI: 900 tokens. 3 active days out of 365."),
+               "captions name the year they cover")
+        expect(WeeklyValueMilestone.earned(dollars: 100_000)?.headline(for: .lastYear) == "Six-figure year.",
+               "last year earns yearly milestone headlines")
+        let leap = WeeklyUsageSnapshot.make(buckets: [:], period: .lastYear, now: date("2025-06-01 12:00"), calendar: calendar)
+        expect(leap.days.count == 366, "a leap year keeps all 366 days")
+        expect(card.months.map(\.count) == [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31] && leap.months[1].count == 29
+            && card.months.flatMap { Array($0) } == Array(card.days.indices)
+            && card.months.map { card.days[$0].reduce(0) { $0 + $1.total } } == [200, 0, 0, 0, 0, 0, 300, 0, 0, 0, 0, 400],
+               "every day of the year belongs to its month")
+
+        let monthly = card.monthlyTotals
+        expect(monthly.map(\.usage.activeDays).reduce(0, +) == card.activeDays
+            && monthly.reduce(0) { $0 + $1.usage.tokens } == card.totalTokens
+            && monthly.reduce(0) { $0 + $1.usage.dollars } == card.totalDollars,
+               "the monthly readings add up to the annual card")
+        expect(monthly.map(\.toDate.tokens) == [200, 200, 200, 200, 200, 200, 500, 500, 500, 500, 500, 900]
+            && monthly[11].toDate.activeDays == card.activeDays && monthly[11].toDate.dollars == card.totalDollars,
+               "the recap carries the running total across quiet months and lands on the card's totals")
+        let mixed = WeeklyUsageSnapshot.make(buckets: [
+            .claude: [DailyTokenBucket(dayStart: date("2026-01-31 00:00"), tokens: 40, billableTokens: 40, dollars: 2, unpricedTokens: 10),
+                      DailyTokenBucket(dayStart: date("2026-02-01 00:00"), tokens: 12, billableTokens: 12, dollars: nil, unpricedTokens: 0)],
+            .codex: [DailyTokenBucket(dayStart: date("2026-01-31 00:00"), tokens: 100, billableTokens: 100, dollars: 9, unpricedTokens: 0)]
+        ], period: .lastYear, now: newYear, calendar: calendar).monthlyTotals
+        let january = mixed[0].usage
+        expect(january.activeDays == 1 && january.amount(for: .tokens) == 140 && january.amount(for: .apiValue) == 11
+            && january.unpricedTokens == 10, "shared days count once, with money and tokens kept separate")
+        expect(mixed[1].usage.unpricedTokens == 12 && mixed[1].usage.activeDays == 1 && mixed[2].usage.unpricedTokens == 0
+            && mixed[2].usage.activeDays == 0, "a month with unpriced usage is distinct from an empty month")
+        expect(mixed.prefix(3).map(\.tokenRange) == [0...140, 140...152, 152...152],
+               "running tokens include unpriced usage and hold steady through empty months")
+        expect(mixed[0].tokensByProvider == [.claude: 40, .codex: 100] && mixed[1].tokensByProvider == [.claude: 12]
+            && mixed[2].tokensByProvider.isEmpty, "monthly colors include unpriced tokens and only that month's providers")
+        let march = mixed[2].toDate
+        expect(march.activeDays == 2 && march.tokens == 152 && march.unpricedTokens == 22 && march.dollars == 11,
+               "unpriced tokens carry forward without adding to API value")
+        expect(card.showsContributions && !WeeklyUsageSnapshot.make(buckets: [:], now: newYear, calendar: calendar).showsContributions,
+               "only the full-year card has a contribution chart")
+        expect(card.contributionCell(at: 0) == (0, 4) && card.contributionCell(at: 3) == (1, 0)
+            && card.contributionCell(at: 364) == (52, 4),
+               "2026 starts on a Thursday and spans 53 Sunday-first weeks")
+        var mondayFirst = calendar
+        mondayFirst.firstWeekday = 2
+        let mondayCard = WeeklyUsageSnapshot.make(buckets: [:], period: .lastYear, now: newYear, calendar: mondayFirst)
+        expect(mondayCard.contributionCell(at: 0) == (0, 3) && mondayCard.contributionCell(at: 4) == (1, 0),
+               "contribution rows follow the calendar's first weekday")
+        let widest = WeeklyUsageSnapshot.make(buckets: [:], period: .lastYear, now: date("2029-01-01 12:00"), calendar: calendar)
+        expect(widest.contributionCell(at: 365) == (53, 0), "a leap year starting on Saturday needs 54 weeks")
+        let shared = WeeklyUsageSnapshot.make(buckets: [
+            .claude: [bucket("2026-03-01 00:00", 10), bucket("2026-03-02 00:00", 30)],
+            .codex: [bucket("2026-03-01 00:00", 20), bucket("2026-03-02 00:00", 30)]
+        ], period: .lastYear, now: newYear, calendar: calendar)
+        expect(shared.days[59].leadingProvider == .codex && shared.days[60].leadingProvider == .claude,
+               "a day takes its busiest provider's color, with a stable choice on ties")
+        expect(shared.days[0].leadingProvider == nil, "a day without usage has no provider color")
+    }
+
+    static func testRecapGate(calendar: Calendar, date: (String) -> Date) {
+        let suite = "WeeklyCardRecapTests.\(UUID().uuidString)"
+        guard let defaults = UserDefaults(suiteName: suite) else { fatalError("Could not create test preferences") }
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let gate = WeeklyCardLaunchGate(defaults: defaults)
+        func recapYear(_ now: String) -> Int? { gate.recapYear(now: date(now), calendar: calendar) }
+        expect(recapYear("2026-12-31 23:59") == nil, "a year is not recapped before it ends")
+        expect(recapYear("2027-01-01 00:00") == 2026 && recapYear("2027-01-31 23:59") == 2026,
+               "updates throughout January offer last year's card")
+        expect(recapYear("2027-02-01 00:00") == nil && recapYear("2027-10-01 12:00") == nil,
+               "updates after January open the weekly card")
+        expect(!gate.prepare(version: "0.4.4", existingInstallation: false), "a fresh install skips the invitation")
+        expect(gate.prepare(version: "0.5.0", existingInstallation: true)
+               && recapYear("2027-02-01 00:00") == 2026 && recapYear("2027-12-31 23:59") == 2026,
+               "upgrading to 0.5.0 offers 2026 even after January")
+        expect(recapYear("2028-02-01 00:00") == nil, "the release invitation does not carry into another year")
+        gate.cardOpened(version: "0.5.0", now: date("2027-03-01 12:00"), calendar: calendar)
+        expect(gate.isPending(version: "0.5.0"), "opening the studio during the scan keeps the recap invitation pending")
+        gate.complete(version: "0.5.0")
+        gate.completeRecap(year: 2026)
+        expect(!gate.prepare(version: "0.5.0", existingInstallation: true), "a visible invitation consumes the upgrade")
+        expect(gate.prepare(version: "0.5.1", existingInstallation: true)
+               && recapYear("2027-10-01 12:00") == nil, "later upgrades return to the weekly card")
+        gate.cardOpened(version: "0.5.1", now: date("2027-10-01 12:00"), calendar: calendar)
+        expect(!gate.isPending(version: "0.5.1"), "opening the studio still cancels a duplicate weekly prompt")
+        expect(recapYear("2027-01-15 12:00") == nil, "later January updates do not repeat the same year")
+        expect(recapYear("2028-01-01 00:00") == 2027, "the next year gets its own recap")
+        for identifier in [Calendar.Identifier.buddhist, .chinese, .japanese, .islamicUmmAlQura] {
+            var other = Calendar(identifier: identifier)
+            other.timeZone = calendar.timeZone
+            expect(gate.recapYear(now: date("2028-01-15 12:00"), calendar: other) == 2027
+                   && gate.recapYear(now: date("2027-01-15 12:00"), calendar: other) == nil
+                   && gate.recapYear(now: date("2028-02-20 12:00"), calendar: other) == nil,
+                   "\(identifier): the recap year does not depend on the system calendar")
+            let recap = WeeklyUsageSnapshot.make(buckets: [:], period: .lastYear, now: date("2027-01-15 12:00"), calendar: other)
+            expect(recap.interval == DateInterval(start: date("2026-01-01 00:00"), end: date("2027-01-01 00:00"))
+                   && recap.tokenHeadline == "My 2026 with AI.", "\(identifier): last year is January to December, \(recap.interval)")
+        }
     }
 
     static func testLaunchGate() {

@@ -87,3 +87,26 @@ Swift regression suite.
 Testing only settled page changes misses the opening-animation interruption.
 Live checks should also select a calendar day and confirm that the detail strip
 expands the panel without clipping, then navigate back to a graph.
+
+## Recap invitation
+
+The [compact island](images/recap/before.png) keeps its width and adds a
+[34-point row](images/recap/after.png) below the provider icons. During the
+[transition](images/recap/invitation.gif), `RecapDisclosure` interpolates the
+row height. The hosting view and the window both use the rendered bounds so
+the row can open or close under a stationary pointer without polling.
+
+The page height test checks that the expanded panel hides the row, dismissing
+restores click-through, and two quick clicks start only one recap. For a live
+check, move from the upper row to the close button while peek retracts. The
+button should stay under the pointer.
+
+Click play. The drop should emerge between the provider icons as they retract.
+Press Escape during that motion and check that the island returns to its
+original shape. On replay, the title should keep the drop's color until the
+view pulls back to reveal the monthly provider colors.
+
+As the guide crosses a week, its days should fill from top to bottom in date
+order. Days without usage should stay dim. Compare the chart and daily grid
+in the [full-screen view](images/recap/film.jpg) and the
+[finished card](images/recap/card.jpg). These examples use synthetic usage.

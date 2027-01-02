@@ -1,10 +1,12 @@
 import AppKit
+import Combine
 import SwiftUI
 
 @MainActor
 final class WeeklyCardWindowController: NSWindowController {
     static let shared = WeeklyCardWindowController()
-    private let hosting = NSHostingController(rootView: WeeklyCardStudio())
+    private let hosting = NSHostingController(rootView: AnyView(EmptyView()))
+    private let periodRequests = PassthroughSubject<WeeklyCardPeriod, Never>()
 
     private init() {
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 900, height: 740),
@@ -26,17 +28,26 @@ final class WeeklyCardWindowController: NSWindowController {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
 
-    func show(refresh: Bool = true) {
+    var isShowing: Bool { window?.isVisible == true }
+
+    func show(period: WeeklyCardPeriod = .lastSevenDays, refresh: Bool = true, on screen: NSScreen? = nil) {
         if !AppEnvironment.isDemo {
             let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""
-            WeeklyCardLaunchGate(defaults: .standard).complete(version: version)
+            WeeklyCardLaunchGate(defaults: .standard).cardOpened(version: version, now: Date(), calendar: .current)
         }
-        if window?.isMiniaturized == true {
-            window?.deminiaturize(nil)
-        } else if window?.isVisible != true {
-            hosting.rootView = WeeklyCardStudio()
+        if window?.isMiniaturized == true || isShowing {
+            if window?.isMiniaturized == true { window?.deminiaturize(nil) }
+            // Keep the signature and selections if the invitation was clicked with the studio open.
+            if period == .lastYear { periodRequests.send(period) }
+        } else {
+            hosting.rootView = AnyView(WeeklyCardStudio(period: period, periodRequests: periodRequests).id(period))
             if refresh { CostStore.shared.refresh() }
-            window?.center()
+            if let screen, let size = window?.frame.size {
+                window?.setFrameOrigin(NSPoint(x: screen.visibleFrame.midX - size.width / 2,
+                                               y: screen.visibleFrame.midY - size.height / 2))
+            } else {
+                window?.center()
+            }
         }
         NSApp.activate(ignoringOtherApps: true)
         showWindow(nil)

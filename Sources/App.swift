@@ -81,6 +81,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 Task { @MainActor in
                     self?.weeklyCardLaunchObservation = nil
                     guard launchGate.isPending(version: version) else { return }
+                    let now = Date(), calendar = Calendar.current
+                    if let recapYear = launchGate.recapYear(now: now, calendar: calendar) {
+                        let history = WeeklyCardHistoryStore.shared
+                        let buckets = await history.load()
+                        let recap = WeeklyUsageSnapshot.make(
+                            buckets: buckets, period: .lastYear, now: now, calendar: calendar,
+                            hasPartialRecords: !history.partialProviders.isEmpty)
+                        guard launchGate.isPending(version: version), let island = self?.island,
+                              island.window.screen != nil else { return }
+                        island.model.offerRecap(year: recapYear, onPresented: {
+                            guard launchGate.isPending(version: version) else { return }
+                            launchGate.complete(version: version)
+                            launchGate.completeRecap(year: recapYear)
+                        }) { [weak island] in
+                            guard let island else { return }
+                            YearRecapStageController.shared.show(snapshot: recap, island: island)
+                        }
+                        return
+                    }
                     launchGate.complete(version: version)
                     let snapshot = WeeklyUsageSnapshot.make(buckets: Dictionary(
                         uniqueKeysWithValues: IslandProvider.allCases.map { ($0, costs.cost(for: $0).dailyTokens) }

@@ -6,6 +6,23 @@ tag was cut.
 
 ## [Unreleased]
 
+## [0.5.0] - 2027-01-01
+
+### Added
+
+- A usage recap for 2026. When you upgrade to 0.5.0 in 2027, a one-time
+  invitation unfolds below the island. Click **2026 Recap is here!** to play
+  it or **×** to dismiss it. The running total and daily activity come together
+  on a shareable card. Each day takes the color of its most-used provider.
+  Close the card to return it to the island. You can reopen the card from
+  **Period → Last year**. If this Mac has no 2026 records, clicking the
+  invitation opens **Last year** and explains that no usage was recorded.
+
+### Changed
+
+- Blue usage cards use a calmer blue, and provider colors stay clear instead of
+  turning gray where they fade into it.
+
 ### Fixed
 
 - Open the island when the click is on the very top row of the screen. It used to

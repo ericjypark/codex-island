@@ -29,7 +29,8 @@ extension Animation {
     /// open. The collapse is shorter because exits should get out of the
     /// way before navigation continues.
     static let detailExpand = Animation.spring(response: 0.36, dampingFraction: 0.94)
-    static let detailCollapse = Animation.timingCurve(0.23, 1, 0.32, 1, duration: 0.20)
+    static let detailCollapseDuration = 0.20
+    static let detailCollapse = Animation.timingCurve(0.23, 1, 0.32, 1, duration: detailCollapseDuration)
 }
 
 private struct BlurTransitionModifier: ViewModifier {

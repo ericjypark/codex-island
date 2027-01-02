@@ -305,8 +305,9 @@
 "Period" = "Period";
 "Last 30 days" = "Last 30 days";
 "This year" = "This year";
+"Last year" = "Last year";
 "All time" = "All time";
-"Last 7 days and Last 30 days include today plus the previous 6 or 29 days. This year runs through today. All time includes all saved usage records on this Mac." = "Last 7 days and Last 30 days include today plus the previous 6 or 29 days. This year runs through today. All time includes all saved usage records on this Mac.";
+"Last 7 days and Last 30 days include today plus the previous 6 or 29 days. This year runs through today. Last year is the full previous calendar year. All time includes all saved usage records on this Mac." = "Last 7 days and Last 30 days include today plus the previous 6 or 29 days. This year runs through today. Last year is the full previous calendar year. All time includes all saved usage records on this Mac.";
 "Gathering your usage…" = "Gathering your usage…";
 "No usage in this period." = "No usage in this period.";
 "No recorded tokens in this period. Try another period or include more providers." = "No recorded tokens in this period. Try another period or include more providers.";
@@ -411,3 +412,8 @@
 "Muse Code did not include usage limits in this response. Try again after using Muse Code." = "Muse Code did not include usage limits in this response. Try again after using Muse Code.";
 "Muse Code local token history is not supported yet" = "Muse Code local token history is not supported yet";
 "Last reading - refresh failed" = "Last reading - refresh failed";
+"Share or customize" = "Share or customize";
+"Close" = "Close";
+"%@ Recap is here!" = "%@ Recap is here!";
+"%@ Recap" = "%@ Recap";
+"Open %@ Recap" = "Open %@ Recap";
