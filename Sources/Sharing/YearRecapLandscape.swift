@@ -71,11 +71,13 @@ struct YearRecapRidge {
     private static func curve(_ amounts: [Double], end: Double) -> [SIMD4<Float>] {
         let peak = amounts.max() ?? 0
         let heights = [0.0] + (amounts + [end]).map { peak > 0 ? $0 / peak : 0 }
-        let changes = zip(heights.dropFirst(), heights).map(-)
+        let changes: [Double] = zip(heights.dropFirst(), heights).map { $0 - $1 }
         // The harmonic mean keeps the curve inside the data at the shoulders of a peak.
-        let slopes = [0.0] + zip(changes, changes.dropFirst()).map { a, b in
-            a * b > 0 ? 2 * a * b / (a + b) : 0
-        } + [0.0]
+        let innerSlopes = zip(changes, changes.dropFirst()).map { a, b -> Double in
+            guard a * b > 0 else { return 0 }
+            return 2 * a * b / (a + b)
+        }
+        let slopes = [0.0] + innerSlopes + [0.0]
         return changes.indices.map { i in
             let delta = changes[i], a = slopes[i], b = slopes[i + 1]
             return SIMD4(Float(heights[i]), Float(a), Float(3 * delta - 2 * a - b), Float(a + b - 2 * delta))
@@ -126,7 +128,8 @@ struct YearRecapLandscape {
         if let readout {
             // The cumulative curve never descends. Its height at the right edge
             // of the label bounds the glow below the entire token count.
-            let fraction = readout.ridge.height(at: readout.frame.width / max(1, wide) - 1)
+            let readoutMonth = Double(readout.frame.width / max(1, wide)) - 1
+            let fraction = CGFloat(readout.ridge.height(at: readoutMonth))
             let clearance = baseline - readout.frame.maxY - screen.height * 0.15
             if fraction > 0 { rise = min(rise, max(0, clearance) / fraction) }
         }
