@@ -122,7 +122,7 @@
 "Syncing…" = "동기화 중…";
 "Target display" = "대상 디스플레이";
 "Target Display" = "대상 디스플레이";
-"Tint the island and pulse the peek pill when 5-hour usage nears your limit." = "5시간 사용량이 한도에 가까워지면 아일랜드 색을 바꾸고 미리보기 표시를 깜빡입니다.";
+"Tint the island and pulse the peek pill when the selected usage window nears your limit." = "선택한 기간의 사용량이 한도에 가까워지면 아일랜드 색을 바꾸고 미리보기 표시를 깜빡입니다.";
 "Today" = "오늘";
 "Token counting" = "토큰 집계";
 "Tokens" = "토큰";
@@ -411,3 +411,9 @@
 "Muse Code did not include usage limits in this response. Try again after using Muse Code." = "Muse Code 응답에 사용 한도가 포함되지 않았습니다. Muse Code를 사용한 뒤 다시 시도하세요.";
 "Muse Code local token history is not supported yet" = "Muse Code 로컬 토큰 기록은 아직 지원하지 않습니다";
 "Last reading - refresh failed" = "마지막 데이터 - 새로 고침 실패";
+
+"5-hour" = "5시간";
+"Weekly" = "주간";
+"Compact usage window" = "간략 보기 사용량 기간";
+"%@ compact usage window" = "%@ 간략 보기 사용량 기간";
+"Auto prefers 5-hour usage, then an available window. Explicit choices show unavailable if not reported. Applies to compact usage and alerts; expanded charts still show all windows. Claude monthly credit alerts remain active." = "자동은 5시간 사용량을 우선 표시하고, 없으면 다른 기간을 표시합니다. 직접 선택한 기간의 데이터가 없으면 사용 불가로 표시됩니다. 이 설정은 간략 보기와 알림에 적용됩니다. 확장 차트에는 모든 기간이 표시되며 Claude 월간 크레딧 알림은 계속 활성화됩니다.";
