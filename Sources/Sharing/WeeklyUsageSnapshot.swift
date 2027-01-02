@@ -333,17 +333,22 @@ struct WeeklyUsageSnapshot {
     struct Month {
         let start: Date
         let usage, toDate: UsageTotal
+        let tokensByProvider: [IslandProvider: Int]
     }
 
     var monthlyTotals: [Month] {
         var running = UsageTotal()
         return months.map { range in
             var usage = UsageTotal()
+            var providers: [IslandProvider: Int] = [:]
             for day in days[range] {
                 usage.add(day)
                 running.add(day)
+                for (provider, tokens) in day.tokens where tokens > 0 {
+                    providers[provider, default: 0] += tokens
+                }
             }
-            return Month(start: days[range.lowerBound].date, usage: usage, toDate: running)
+            return Month(start: days[range.lowerBound].date, usage: usage, toDate: running, tokensByProvider: providers)
         }
     }
 

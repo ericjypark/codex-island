@@ -183,6 +183,12 @@ struct YearRecapMotionTests {
             expect((speeds.first ?? 1) < 0.001 && (speeds.last ?? 1) < 0.001, "the sweep starts and stops gently")
             let active = year.readings.map(\.month)
             expect(frames.allSatisfy { active.contains($0.from) && active.contains($0.to) }, "only recorded months get captions")
+            let rolls = frames.compactMap { frame in active.firstIndex(of: frame.to).map { Double($0) + frame.roll } }
+            expect(rolls.first == 0 && rolls.last ?? 0 > Double(active.count) - 0.001
+                   && zip(rolls, rolls.dropFirst()).allSatisfy { $1 > $0 && $1 - $0 < 0.04 },
+                   "the counter runs continuously from zero through every month and gap")
+            expect(year.film(at: year.arrival).roll == 1 && year.film(at: year.yearEnd).roll == 1,
+                   "the counter stops at the annual total")
             if active.count == 12 {
                 let peak = speeds.firstIndex(of: speeds.max() ?? 0) ?? 0
                 expect(peak > speeds.count * 9 / 10 && speeds[peak] > 2.5 * speeds[120],
@@ -209,9 +215,8 @@ struct YearRecapMotionTests {
         }
         for reading in timeline.readings {
             let caption = frames.filter { $0.summary == 0 && $0.axis == 1 && $0.caption == reading.month }
-            let held = caption.filter { $0.roll == 0 || $0.roll == 1 }
-            expect(caption.count >= 36 && held.count >= 14 && held.contains { abs($0.month - Double(reading.month)) < 0.02 },
-                   "the caption remains visible and the reels settle as the light crosses each month")
+            expect(caption.count >= 36 && caption.contains { abs($0.month - Double(reading.month)) < 0.02 },
+                   "each caption remains readable while the counter continues")
         }
         expect(frames.filter { $0.axis > 0.05 }.allSatisfy { $0.overview > 0.995 }, "the axis fits before it is visible")
         expect(frames.filter { $0.summary > 0 }.allSatisfy { $0.month == 11 }, "the annual total follows the last reading")

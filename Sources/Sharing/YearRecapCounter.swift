@@ -1,24 +1,19 @@
 import SwiftUI
 
-/// The wheels slow to a stop from left to right. Limit the visible steps so even
-/// the last few months have several frames per digit on a 60 Hz display.
-struct YearRecapReel {
-    let outgoing, incoming: Int
-    let fraction: Double
-
-    init(from: Int, to: Int, order: Double, progress: Double) {
-        let distance = (to - from + 10) % 10
-        let steps = min(distance, 3)
-        let turn = YearRecapMotion.ease(progress, 0.1 * order, 0.78 + 0.22 * order) * Double(steps)
-        let index = Int(turn)
-        func value(_ step: Int) -> Int {
-            guard steps > 0 else { return from }
-            let advance = Double(min(step, steps) * distance) / Double(steps)
-            return (from + Int(advance.rounded())) % 10
+/// The fastest wheel runs straight through the checkpoints. The leading
+/// figures spend more of each turn upright, turning together on a carry.
+enum YearRecapReel {
+    static func turn(progress: Double, places: Int, carry: Bool) -> Double {
+        guard places > 0 else { return progress }
+        let lead = min(1, Double(places) / 4)
+        if carry {
+            // A rollover and the digit it advances must cross the middle together.
+            let inset = 0.19 * lead
+            return YearRecapMotion.mix(progress, YearRecapMotion.ease(progress, inset, 1 - inset), 0.8)
         }
-        outgoing = value(index)
-        incoming = value(index + 1)
-        fraction = turn - Double(index)
+        // Stagger independent digits without changing their velocity at either end.
+        let wave = 4 * progress * (1 - progress)
+        return progress + (0.46 * lead - 0.20) * wave * wave
     }
 }
 
@@ -29,8 +24,6 @@ struct YearRecapCounter {
         let through: Text
         let glyph: Text
         let digit: Int?
-        let style: AttributeContainer
-        let zero: Int
 
         init(_ amount: AttributedString, at i: AttributedString.Index) {
             let character = amount.characters[i]
@@ -38,13 +31,6 @@ struct YearRecapCounter {
             through = Text(AttributedString(amount[...i]))
             glyph = Text(part)
             digit = character.wholeNumberValue
-            style = part.runs.first?.attributes ?? AttributeContainer()
-            zero = Int(character.unicodeScalars.first?.value ?? 48) - (digit ?? 0)
-        }
-
-        func text(_ value: Int) -> Text {
-            guard value != digit, let scalar = Unicode.Scalar(zero + value) else { return glyph }
-            return Text(AttributedString(String(scalar), attributes: style))
         }
     }
 
@@ -53,8 +39,18 @@ struct YearRecapCounter {
         let prefix, suffix: Text
         let columns: [Column]
         let trailingCurrency: Bool
+        let layoutKey: String?
 
-        init(_ amount: AttributedString) {
+        init(_ value: AttributedString, rolling: Bool) {
+            var amount = value
+            // Tabular digits keep separators and neighboring wheels still. The
+            // last step closes the spacing to match the card's proportional type.
+            if rolling {
+                for run in Array(amount.runs) where run.numberPart != nil {
+                    amount[run.range].font = run.font?.monospacedDigit()
+                }
+            }
+            layoutKey = rolling ? String(amount.characters.map { $0.wholeNumberValue == nil ? $0 : "0" }) : nil
             line = Text(amount)
             let characters = amount.characters
             guard let first = characters.firstIndex(where: { $0.wholeNumberValue != nil }),
@@ -97,18 +93,40 @@ struct YearRecapCounter {
         let before, after: CGFloat
 
         init(_ amounts: [Amount], in context: GraphicsContext) {
-            lines = amounts.map { Line($0, in: context) }
+            var layouts: [String: Line] = [:]
+            lines = amounts.map { amount in
+                if let key = amount.layoutKey, let line = layouts[key] { return line }
+                let line = Line(amount, in: context)
+                if let key = amount.layoutKey { layouts[key] = line }
+                return line
+            }
             before = lines.map(\.anchor).max() ?? 0
             after = lines.map { $0.size.width - $0.anchor }.max() ?? 0
         }
     }
 
     private let amounts: [Amount]
+    private let ranges: [Range<Int>]
     private let cache = NSCache<NSNumber, Typesetting>()
     private static let endless = CGSize(width: 10_000, height: 10_000)
 
-    init(_ values: [AttributedString]) {
-        amounts = values.map(Amount.init)
+    init(start: AttributedString, months: [[AttributedString]]) {
+        var values = [start]
+        ranges = months.map { month in
+            let first = values.count - 1
+            for amount in month where amount != values.last {
+                values.append(amount)
+            }
+            return first..<(values.count - 1)
+        }
+        amounts = values.indices.map { Amount(values[$0], rolling: $0 < values.count - 1) }
+    }
+
+    func step(_ film: YearRecapFilmPose) -> (from: Int, to: Int, progress: Double) {
+        let range = ranges[film.to]
+        let position = Double(range.count) * film.roll
+        let from = range.lowerBound + Int(position)
+        return (from, min(from + 1, range.upperBound), position - floor(position))
     }
 
     // The type is fixed for one recap. Only the display scale affects pixel rounding.
@@ -132,21 +150,23 @@ struct YearRecapCounter {
     func draw(in context: GraphicsContext, frame: CGRect, film: YearRecapFilmPose) {
         let lines = typesetting(in: context).lines
         guard let last = lines.last else { return }
-        let old = amounts[film.from], new = amounts[film.to], current = amounts[film.caption]
-        let p = film.roll
+        let (from, to, p) = step(film)
+        let old = amounts[from], new = amounts[to]
+        let index = p < 0.5 ? from : to
+        let current = amounts[index]
         let scale = frame.width / last.size.width
         var layer = context
         layer.translateBy(x: frame.minX, y: frame.midY)
         layer.scaleBy(x: scale, y: scale)
         layer.translateBy(x: last.anchor, y: 0)
-        let line = lines[film.caption]
+        let line = lines[index]
         guard !current.columns.isEmpty else {
             layer.draw(current.line, at: .zero, anchor: .leading)
             return
         }
         let rolling = p > 0 && p < 1 && !old.columns.isEmpty && !new.columns.isEmpty && old.line != new.line
-        let a = rolling ? lines[film.from].edges : line.edges
-        let b = rolling ? lines[film.to].edges : line.edges
+        let a = rolling ? lines[from].edges : line.edges
+        let b = rolling ? lines[to].edges : line.edges
         let ease = YearRecapMotion.ease(p, 0, 1)
         let left = YearRecapMotion.mix(a[0], b[0], ease)
         let end = YearRecapMotion.mix(a.last ?? left, b.last ?? left, ease)
@@ -188,11 +208,17 @@ struct YearRecapCounter {
 
         // Match from the units place so a carry opens a new column next to the prefix.
         let count = new.columns.count
+        let added = count - old.columns.count
+        func changes(_ i: Int) -> Bool {
+            i < added || new.columns[i].digit != old.columns[i - added].digit
+        }
+        let firstChange = new.columns.indices.first(where: changes) ?? 0
+        let lastChange = new.columns.indices.last(where: changes) ?? 0
         for (i, column) in new.columns.enumerated() {
-            let j = i + old.columns.count - count
+            let j = i - added
             let x = (b[i] + b[i + 1]) / 2
             guard old.columns.indices.contains(j) else {
-                let appear = YearRecapMotion.ease(p, 0.36, 0.86)
+                let appear = YearRecapMotion.ease(p, 0.14, 0.86)
                 let opening = (b[i + 1] - b[i]) * ease
                 paint(column.glyph, x: left + (x - b[0]) * ease, width: opening,
                       turn: column.digit == nil ? 0 : 1 - appear, opacity: appear)
@@ -203,11 +229,10 @@ struct YearRecapCounter {
                 paint(column.glyph, x: center)
                 continue
             }
-            let order = Double(i) / Double(max(1, count - 1))
-            let reel = YearRecapReel(from: from, to: to, order: order, progress: p)
+            let turn = YearRecapReel.turn(progress: p, places: lastChange - i, carry: i == firstChange || to < from)
             let slot = YearRecapMotion.mix(a[j + 1] - a[j], b[i + 1] - b[i], ease)
-            paint(column.text(reel.outgoing), x: center, width: slot, turn: -reel.fraction)
-            paint(column.text(reel.incoming), x: center, width: slot, turn: 1 - reel.fraction)
+            paint(old.columns[j].glyph, x: center, width: slot, turn: -turn)
+            paint(column.glyph, x: center, width: slot, turn: 1 - turn)
         }
     }
 }

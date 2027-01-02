@@ -1,6 +1,64 @@
 import CoreGraphics
 import Foundation
 
+/// The card's provider hues under low light. A warm and a cool exposure keep
+/// a mixed month from turning gray when its colors are complementary.
+struct YearRecapTint: Equatable {
+    let sky, land, sun: SIMD3<Float>
+
+    private static func light(_ provider: IslandProvider) -> SIMD3<Float> {
+        switch provider {
+        case .claude: return [1.00, 0.57, 0.37]
+        case .grok: return [0.74, 0.95, 0.52]
+        case .codex: return [0.69, 0.81, 0.98]
+        case .muse: return [0.08, 0.61, 1.00]
+        case .antigravity: return [0.66, 0.39, 1.00]
+        }
+    }
+
+    private static func month(_ tokens: [IslandProvider: Int]) -> Self? {
+        let total = tokens.values.reduce(0, +)
+        guard total > 0 else { return nil }
+        // Split the month's tokens between the sky and the terrain in hue order.
+        // At 50/50 both colors survive intact. A single agent fills both halves.
+        var sky = SIMD3<Float>.zero, land = sky
+        var space: Float = 1
+        var sun = SIMD3<Float>.zero, peak = 0
+        for provider: IslandProvider in [.claude, .grok, .codex, .muse, .antigravity] {
+            guard let count = tokens[provider], count > 0 else { continue }
+            if count > peak {
+                sun = light(provider)
+                peak = count
+            }
+            let share = 2 * Float(count) / Float(total)
+            let upper = min(space, share)
+            sky += light(provider) * upper
+            land += light(provider) * (share - upper)
+            space -= upper
+        }
+        return Self(sky: sky, land: land, sun: sun)
+    }
+
+    static func year(_ tokens: [[IslandProvider: Int]]) -> [Self] {
+        let active = tokens.enumerated().compactMap { index, counts in
+            month(counts).map { (index: index, tint: $0) }
+        }
+        guard let first = active.first else {
+            let neutral = SIMD3<Float>(repeating: 0.85)
+            return Array(repeating: Self(sky: neutral, land: neutral, sun: neutral), count: tokens.count)
+        }
+        // Bridge quiet stretches using only agents that appeared in this year.
+        return tokens.indices.map { i in
+            guard let left = active.last(where: { $0.index <= i }) else { return first.tint }
+            guard left.index < i, let right = active.first(where: { $0.index > i }) else { return left.tint }
+            let t = Float(i - left.index) / Float(right.index - left.index)
+            return Self(sky: left.tint.sky + (right.tint.sky - left.tint.sky) * t,
+                        land: left.tint.land + (right.tint.land - left.tint.land) * t,
+                        sun: left.tint.sun + (right.tint.sun - left.tint.sun) * t)
+        }
+    }
+}
+
 /// Cubics in month coordinates. The label, the moving point and the lit edge use the same curve.
 struct YearRecapRidge {
     private let cover, climb: [SIMD4<Float>]

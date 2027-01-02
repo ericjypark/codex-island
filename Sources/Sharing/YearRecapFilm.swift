@@ -29,6 +29,7 @@ struct YearRecapYear {
     let counter: YearRecapCounter?
     let timeline: YearRecapTimeline
     let ridge: YearRecapRidge
+    let fallback: Gradient
     let renderer: YearRecapLandscapeRenderer?
 
     init(card: WeeklyUsageCard) {
@@ -38,16 +39,47 @@ struct YearRecapYear {
         let timeline = YearRecapTimeline(amounts: amounts)
         self.timeline = timeline
         label = snapshot.dateText(snapshot.interval.start, format: "yyyy")
-        counter = card.metric == .apiValue ? YearRecapCounter(totals.enumerated().map { index, month in
-            card.money(through: index >= (timeline.readings.last?.month ?? totals.count) ? nil : month.toDate, theme: .midnight)
-        }) : nil
+        counter = card.metric == .apiValue ? YearRecapCounter(card: card, totals: totals, timeline: timeline) : nil
         months = totals.map { month in
             Month(name: snapshot.dateText(month.start, format: "MMMM"), tick: snapshot.dateText(month.start, format: "MMM"),
                   tokens: card.metric == .tokens ? card.tokenHeadline(month.toDate.tokens, theme: .midnight) : [],
                   active: month.usage.activeDays > 0, daysToDate: month.toDate.activeDays)
         }
         ridge = YearRecapRidge(monthly: amounts.map { $0 ?? 0 }, cumulative: totals.map { $0.toDate.amount(for: card.metric) })
-        renderer = YearRecapLandscapeRenderer(ridge: ridge)
+        let tints = YearRecapTint.year(totals.map(\.tokensByProvider))
+        renderer = YearRecapLandscapeRenderer(ridge: ridge, tints: tints)
+        fallback = Gradient(colors: tints.map { tint in
+            let light = (tint.sky + tint.land) * 0.5
+            return Color(red: Double(light.x), green: Double(light.y), blue: Double(light.z))
+        })
+    }
+}
+
+private extension YearRecapCounter {
+    init(card: WeeklyUsageCard, totals: [WeeklyUsageSnapshot.Month], timeline: YearRecapTimeline) {
+        var prior = WeeklyUsageSnapshot.UsageTotal()
+        var start = card.money(through: prior, theme: .midnight)
+        var months = Array(repeating: [AttributedString](), count: totals.count)
+        for reading in timeline.readings {
+            let index = reading.month
+            let current = totals[index].toDate
+            let end = card.money(through: index == timeline.readings.last?.month ? nil : current, theme: .midnight)
+            if current.tokens == current.unpricedTokens {
+                start = end
+            } else if current.dollars > prior.dollars, prior.tokens == 0 || prior.tokens > prior.unpricedTokens {
+                // Interpolate the amount before formatting, so a new leading digit
+                // and every digit it carries roll over in the same step.
+                let count = timeline.steps(through: index)
+                for step in 1..<count {
+                    var total = current
+                    total.dollars = YearRecapMotion.mix(prior.dollars, current.dollars, Double(step) / Double(count))
+                    months[index].append(card.money(through: total, theme: .midnight))
+                }
+            }
+            months[index].append(end)
+            prior = current
+        }
+        self.init(start: start, months: months)
     }
 }
 
@@ -77,7 +109,10 @@ struct YearRecapFilm: View {
                 YearRecapLandscapeView(renderer: year.renderer, scene: scene(plot, in: size))
                 Canvas { context, size in
                     if year.renderer == nil && landscapeOpacity > 0 {
-                        context.stroke(ridgePath(plot, in: size), with: .color(.white.opacity(landscapeOpacity * 0.7)), lineWidth: 1)
+                        var layer = context
+                        layer.opacity = landscapeOpacity
+                        layer.stroke(ridgePath(plot, in: size), with: .linearGradient(year.fallback,
+                            startPoint: CGPoint(x: plot.x(0), y: 0), endPoint: CGPoint(x: plot.x(11), y: 0)), lineWidth: 1.5)
                     }
                     if film.title > 0 { drawCover(in: context, layout, plot, size) }
                     let number = year.counter?.annualFrame(in: context, bounds: layout.number) ?? layout.number

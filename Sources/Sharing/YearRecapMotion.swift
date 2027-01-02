@@ -143,7 +143,8 @@ struct YearRecapFilmPose: Equatable {
     var month = 0.0
     var from = 0
     var to = 0
-    var roll = 0.0
+    /// Fraction of the distance between active months, including the initial climb from zero.
+    var roll = 1.0
     var caption: Int { roll < 0.5 ? from : to }
     var summary = 0.0
     var gather = 0.0
@@ -179,8 +180,16 @@ struct YearRecapTimeline {
         }
     }
 
-    /// Ease the clock only at takeoff and landing. Between them the light gains speed
-    /// continuously, even while the text holds on a reading.
+    /// Shorten the sequence as the light accelerates. Keep several frames per
+    /// turn on a 60 Hz display, even in the last third of a second.
+    func steps(through month: Int) -> Int {
+        guard let index = readings.firstIndex(where: { $0.month == month }) else { return 1 }
+        let end = readings[index].distance
+        let span = end - (index == 0 ? 0 : readings[index - 1].distance)
+        return max(3, Int(((6 - 3 * end / distance) * span).rounded()))
+    }
+
+    /// Ease the clock only at takeoff and landing. The light and the counter share this clock.
     private func progress(_ elapsed: Double) -> Double {
         guard elapsed > 0 else { return 0 }
         guard elapsed < travel else { return 1 }
@@ -198,16 +207,15 @@ struct YearRecapTimeline {
     func film(at time: Double) -> YearRecapFilmPose {
         let progress = progress(time - YearRecapMotion.sweepStart)
         let traveled = distance * progress
-        let rollWidth = 0.42 + 0.20 * progress
         let previous = readings.last { $0.distance <= traveled }
         let next = readings.first { $0.distance > traveled }
         let from = previous?.month ?? next?.month ?? 0
         let to = next?.month ?? from
         let remaining = (next?.distance ?? traveled) - traveled
+        let length = (next?.distance ?? traveled) - (previous?.distance ?? 0)
         var position = Double(to) - remaining
-        if let previous, let next {
+        if previous != nil, next != nil {
             // Ease through the extra space in a gap so the light enters and leaves at the same speed.
-            let length = next.distance - previous.distance
             let extra = Double(to - from) - length
             position -= extra * YearRecapMotion.ease(remaining, 0, length)
         }
@@ -218,7 +226,7 @@ struct YearRecapTimeline {
             overview: YearRecapMotion.ease(time, YearRecapMotion.pullBack, YearRecapMotion.sweepStart - 0.40),
             axis: YearRecapMotion.ease(time, YearRecapMotion.sweepStart - 0.46, YearRecapMotion.sweepStart + 0.12),
             month: position, from: from, to: to,
-            roll: from == to ? 0 : YearRecapMotion.clamp(0.5 + (0.5 - remaining) / rollWidth),
+            roll: length > 0 ? YearRecapMotion.clamp(1 - remaining / length) : 1,
             summary: YearRecapMotion.ease(time, sweepEnd, sweepEnd + 0.75),
             settle: YearRecapMotion.ease(time, compress + 0.28, landed + 0.62))
     }

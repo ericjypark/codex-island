@@ -27,10 +27,12 @@ final class YearRecapLandscapeRenderer {
     private let queue: MTLCommandQueue
     private let pipeline: MTLRenderPipelineState
     private let ridge: YearRecapRidge
+    private let tints: [YearRecapTint]
 
-    init?(ridge: YearRecapRidge) {
-        guard ridge.segments(at: 0).count == 13, ridge.segments(at: 1).count == 13 else { return nil }
+    init?(ridge: YearRecapRidge, tints: [YearRecapTint]) {
+        guard tints.count == 12, ridge.segments(at: 0).count == 13, ridge.segments(at: 1).count == 13 else { return nil }
         self.ridge = ridge
+        self.tints = tints
         let descriptor = MTLRenderPipelineDescriptor()
         guard let device = MTLCreateSystemDefaultDevice(), let queue = device.makeCommandQueue(),
               let library = try? device.makeLibrary(source: Self.shader, options: nil)
@@ -72,6 +74,7 @@ final class YearRecapLandscapeRenderer {
         encoder.setRenderPipelineState(pipeline)
         encoder.setFragmentBytes(&uniforms, length: MemoryLayout<Scene>.stride, index: 0)
         encoder.setFragmentBytes(segments, length: MemoryLayout<SIMD4<Float>>.stride * segments.count, index: 1)
+        encoder.setFragmentBytes(tints, length: MemoryLayout<YearRecapTint>.stride * tints.count, index: 2)
         encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
         encoder.endEncoding()
         commands.commit()
@@ -84,6 +87,7 @@ final class YearRecapLandscapeRenderer {
 
     struct Scene { float4 screen, plot, surface; float2 edge; float4 light; };
     struct Corner { float4 position [[position]]; };
+    struct Tint { float3 sky, land, sun; };
 
     vertex Corner corner(uint index [[vertex_id]]) {
         Corner out;
@@ -100,7 +104,16 @@ final class YearRecapLandscapeRenderer {
         return float(h & 0xffffffu) / 16777215.0 - 0.5;
     }
 
-    fragment float4 landscape(Corner in [[stage_in]], constant Scene &u [[buffer(0)]], constant float4 *curve [[buffer(1)]]) {
+    static Tint shade(constant Tint *months, float month) {
+        float m = clamp(month, 0.0, 11.0);
+        int i = min(int(m), 10);
+        float t = smoothstep(0.0, 1.0, m - float(i));
+        return Tint{mix(months[i].sky, months[i+1].sky, t), mix(months[i].land, months[i+1].land, t),
+                    mix(months[i].sun, months[i+1].sun, t)};
+    }
+
+    fragment float4 landscape(Corner in [[stage_in]], constant Scene &u [[buffer(0)]],
+                              constant float4 *curve [[buffer(1)]], constant Tint *months [[buffer(2)]]) {
         float2 p = in.position.xy / u.screen.z;
         float2 uv = p / u.screen.xy;
         float time = u.screen.w, aspect = u.screen.x / u.screen.y;
@@ -124,14 +137,21 @@ final class YearRecapLandscapeRenderer {
         float x = uv.x * aspect;
         float dusk = exp(-abs(below) * 7.0);
         float beam = shine * exp(-glow * mix(7.0, 3.0, intro));
-        float3 gold = float3(1.0,0.39,0.16);
-        float3 ice = float3(0.36,0.64,1.0);
-        float3 ink = float3(0.018,0.026,0.073);
-        float3 night = ink + float3(0.033,0.062,0.16) * uv.y;
+        // The light spreads further across neighboring months away from the edge.
+        float spread = 1.25 - 0.73 * dusk;
+        Tint local = shade(months, month - 1.0);
+        Tint left = shade(months, month - 1.0 - spread);
+        Tint right = shade(months, month - 1.0 + spread);
+        float3 sunColor = shade(months, (u.light.x - u.plot.x) / u.plot.y).sun;
+        float3 light = local.land * 0.50 + (left.land + right.land) * 0.25;
+        float3 halo = local.sky * 0.50 + (left.sky + right.sky) * 0.25;
+        float3 shadow = light * light * light * light;
+        float3 ink = float3(0.018,0.023,0.050);
+        float3 night = ink + float3(0.026,0.034,0.073) * uv.y;
         float3 sky = night;
-        sky += float3(0.075,0.16,0.42) * dusk * (0.4 + 0.6 * lit);
-        sky += float3(0.17,0.18,0.31) * exp(-abs(below) * 28.0) * (0.25 + 0.75 * lit);
-        sky += gold * beam * 0.8 + float3(0.95,0.65,0.42) * shine * exp(-glow * 21.0);
+        sky += mix(halo * halo, shadow, 0.45) * 0.42 * dusk * (0.32 + 0.68 * lit);
+        sky += light * 0.32 * exp(-abs(below) * 23.0) * (0.25 + 0.75 * lit);
+        sky += sunColor * sunColor * beam * 0.81 + mix(sunColor, float3(1.0), 0.40) * shine * exp(-glow * 21.0);
         // Lines spread out toward the viewer, following the same horizon.
         float z = max(0.0, below) / (1.08 - line);
         float wave = 0.10 * sin(10.0*x - 0.31*time + 5.0*z) + 0.071 * cos(19.0*x + time*0.48 - 4.0*z);
@@ -143,16 +163,16 @@ final class YearRecapLandscapeRenderer {
             float stripe = 1.0 - smoothstep(0.0, min(0.5, width * 0.97), abs(fract(f + 0.5) - 0.5));
             stripe = mix(stripe, 0.25, smoothstep(0.26,0.72,width));
             float sheen = 0.5 + 0.5 * sin(8.5*x + 7.0*z + 1.7*sin(12.0*x - 4.0*z + 0.26*time) - 0.48*time);
-            float3 lights = mix(ice, float3(1.0,0.58,0.33), saturate(shine * exp(-abs(sun.x)*6.0)));
-            float3 body = ink + float3(0.035,0.10,0.36) * (0.26 + sheen) + ice * dusk * 0.24;
+            float3 lights = mix(light, sunColor, saturate(shine * exp(-abs(sun.x)*6.0)) * 0.72);
+            float3 body = ink + shadow * 0.34 * (0.26 + sheen) + light * dusk * 0.24;
             body += lights * stripe * (0.22 + 0.64*sheen + 0.25*dusk);
             body *= (0.34 + 0.66 * lit);
-            body += gold * beam * (0.32 + 0.32 * stripe);
+            body += sunColor * beam * (0.32 + 0.32 * stripe);
             body = mix(body, ink, smoothstep(0.67, 0.98, uv.y) * (1.0 - 0.5*intro));
             color = mix(color, body, edge);
         }
         float rim = exp(-abs(below) / normal * 1.7);
-        color += float3(0.82,0.93,1.0) * rim * (0.28 + 0.72 * lit);
+        color += mix(light, float3(1.0), 0.72) * rim * (0.28 + 0.72 * lit);
         color = mix(night, color, 0.54 + 0.46 * lit);
         color += noise(uint2(in.position.xy)) * (0.039 + 0.092 * dusk * (0.5 + 0.5 * lit));
         float2 d = abs(p - u.surface.xy) - u.surface.zw + u.edge.x;

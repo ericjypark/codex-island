@@ -13,20 +13,31 @@ struct YearRecapCounterTests {
     }
 
     static func checkReels() {
-        for from in 0...9 {
-            for to in 0...9 {
-                let steps = (0...60).map { YearRecapReel(from: from, to: to, order: 0.5, progress: Double($0) / 60) }
-                precondition(steps.first?.outgoing == from && steps.first?.fraction == 0
-                    && steps.last?.outgoing == to && steps.last?.fraction == 0, "every reel starts and lands on the formatted digit")
-                let positions = steps.map { Double(($0.outgoing - from + 10) % 10) + $0.fraction }
-                precondition(positions == positions.sorted() && (from != to || positions.allSatisfy { $0 == 0 }),
-                       "digits always roll up through nine and zero, unchanged digits stay still")
+        for places in 0...9 {
+            for carry in [true, false] {
+                let turns = (0...120).map { YearRecapReel.turn(progress: Double($0) / 120, places: places, carry: carry) }
+                precondition(turns.first == 0 && turns.last == 1 && zip(turns, turns.dropFirst()).allSatisfy { $1 > $0 },
+                             "every changing wheel runs upward without pausing")
+                if carry {
+                    precondition(abs(turns[60] - 0.5) < 0.00001, "a carry crosses as one, even when several digits roll over")
+                }
+                if places == 0 {
+                    precondition(turns[1] == 1 / 120.0 && turns[119] == 119 / 120.0, "the last wheel never brakes between steps")
+                }
             }
         }
-        let left = YearRecapReel(from: 9, to: 0, order: 0, progress: 0.8)
-        let right = YearRecapReel(from: 9, to: 0, order: 1, progress: 0.8)
-        precondition(left.outgoing == 0 && right.outgoing == 9 && right.incoming == 0 && right.fraction > 0,
-               "the left reel lands while the right one is still turning")
+        let counter = YearRecapCounter(start: "0", months: [["1", "2", "2", "3"], [], ["4", "5"], ["5"]])
+        for month in [0, 2] {
+            let positions = (0...120).map { i -> Double in
+                let step = counter.step(YearRecapFilmPose(to: month, roll: Double(i) / 120))
+                return Double(step.from) + step.progress
+            }
+            precondition(positions.first == (month == 0 ? 0 : 3) && positions.last == (month == 0 ? 3 : 5)
+                         && zip(positions, positions.dropFirst()).allSatisfy { $1 > $0 },
+                         "duplicate rounded values do not introduce holds between readings")
+        }
+        let flat = counter.step(YearRecapFilmPose(to: 3, roll: 0.4))
+        precondition(flat.from == 5 && flat.to == 5, "no invented increase for unchanged amounts")
     }
 
     @MainActor static func checkCurrency(_ code: String, locale: String) {
@@ -41,7 +52,7 @@ struct YearRecapCounterTests {
             }
             return label
         }
-        let counter = YearRecapCounter(amounts)
+        let counter = YearRecapCounter(start: amounts[0], months: amounts.map { [$0] })
         let bounds = CGRect(x: 0, y: 0, width: 640, height: 128)
         var first: Data?
         for index in amounts.indices.dropLast() {

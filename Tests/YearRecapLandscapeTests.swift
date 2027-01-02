@@ -1,6 +1,7 @@
 import CoreGraphics
 import Foundation
 import Metal
+import simd
 
 @main
 struct YearRecapLandscapeTests {
@@ -49,6 +50,7 @@ struct YearRecapLandscapeTests {
                 check(screen, ridge, peak: amounts.firstIndex(of: high) ?? 0)
             }
         }
+        checkTints()
         checkShader()
         print("Year recap landscape tests passed (\(assertions) assertions).")
     }
@@ -72,11 +74,35 @@ struct YearRecapLandscapeTests {
                "the landscape folds into the card's chart bounds")
     }
 
+    static func checkTints() {
+        let agents = IslandProvider.allCases
+        let solo = YearRecapTint.year(agents.map { [$0: 100] })
+        expect(Set(solo.map(\.sky)).count == agents.count && solo.allSatisfy { $0.sky == $0.land },
+               "each agent can light the whole landscape in its own color")
+        let colors = YearRecapTint.year([[:], [.claude: 7], [:], [.codex: 19], [:]])
+        let warm = colors[1], cool = colors[3]
+        expect(colors[0] == warm && colors[4] == cool && colors[2].sky == colors[2].land
+               && simd_distance(colors[2].sky, (warm.sky + cool.sky) / 2) < 0.00001,
+               "quiet months extend or bridge the adjacent colors")
+        let mixed = YearRecapTint.year([[.claude: 4, .codex: 4], [.claude: 10, .codex: 30],
+                                        [.codex: 3, .claude: 1, .grok: 0]])
+        expect(mixed[0].sky == warm.sky && mixed[0].land == cool.land,
+               "both colors survive an even split")
+        expect(mixed[1] == mixed[2] && mixed[1].land == cool.land && mixed[1].sky == (warm.sky + cool.sky) / 2,
+               "token shares determine the mix regardless of scale or zero records")
+        expect(mixed[0].sun == warm.sun && mixed[1].sun == cool.sun,
+               "the moving light follows the top agent with a stable tie break")
+        let empty = YearRecapTint.year(Array(repeating: [:], count: 12))
+        expect(empty.count == 12 && empty.allSatisfy { $0.sky.x == $0.sky.y && $0.sky.y == $0.sky.z },
+               "an empty year has no provider hue")
+    }
+
     static func checkShader() {
         guard MTLCreateSystemDefaultDevice() != nil else { print("No Metal device for the rendering test."); return }
         let ridge = YearRecapRidge(monthly: [1] + Array(repeating: 0, count: 11), cumulative: Array(repeating: 1, count: 12))
         let (width, height) = (600, 240)
-        guard let renderer = YearRecapLandscapeRenderer(ridge: ridge),
+        let tints = YearRecapTint.year(Array(repeating: [.claude: 1], count: 6) + Array(repeating: [.codex: 1], count: 6))
+        guard let renderer = YearRecapLandscapeRenderer(ridge: ridge, tints: tints),
               let canvas = renderer.canvas(SIMD2(width, height)) else { expect(false, "the shader compiles"); return }
         func draw(x: Float) -> [UInt8] {
             let scene = YearRecapLandscapeRenderer.Scene(screen: [600, 240, 1, 3], plot: [25, 50, 180, 70],
@@ -91,5 +117,8 @@ struct YearRecapLandscapeTests {
         expect(early[3] == 0 && early[left + 3] == 255 && late[right + 3] == 255, "the drawing stays inside the surface")
         expect(Int(early[left + 2]) > Int(late[left + 2]) + 80 && Int(late[right + 2]) > Int(early[right + 2]) + 80,
                "the light tracks the current month")
+        let warm = (width * 78 + 125) * 4, cool = (width * 78 + 475) * 4
+        expect(early[warm + 2] > early[warm] && late[cool] > late[cool + 2],
+               "the same light changes from Claude's warm glow to Codex's cool silver")
     }
 }
