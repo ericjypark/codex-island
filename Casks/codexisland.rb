@@ -23,10 +23,8 @@ cask "codexisland" do
   # (Updater.app + Installer.xpc + Downloader.xpc); macOS refuses to spawn
   # quarantined helpers from a non-quarantined parent, which surfaces as
   # "The updater failed to start" inside the app.
-  postflight do
-    system_command "/usr/bin/xattr",
-                   args: ["-dr", "com.apple.quarantine", "#{appdir}/CodexIsland.app"],
-                   sudo: false
+  postflight_steps do
+    run "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "{{appdir}}/CodexIsland.app"]
   end
 
   zap trash: [
