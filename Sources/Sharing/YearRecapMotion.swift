@@ -45,21 +45,16 @@ struct YearRecapLayout: Equatable {
     }
 }
 
-/// Where the words and the number stand while the year has the whole screen. Coordinates start at the top left.
 struct YearRecapFilmLayout {
-    /// The title on its own in the middle, then as the heading above the number. A line is as large as fits its frame.
     let hero, heading, number: CGRect
-    /// Where the names of the providers end, on the line of the heading.
-    let legend: CGFloat
+    let axis: CGFloat
 
     init(screen: CGSize) {
-        func line(_ x: CGFloat, _ width: CGFloat, _ height: CGFloat, middle: CGFloat) -> CGRect {
-            CGRect(x: screen.width * x, y: screen.height * (middle - height / 2), width: screen.width * width, height: screen.height * height)
-        }
-        hero = line(0.16, 0.68, 0.16, middle: 0.36)
-        heading = line(0.06, 0.50, 0.046, middle: 0.125)
-        number = line(0.06, 0.60, 0.17, middle: 0.235)
-        legend = screen.width * 0.94
+        let w = screen.width, h = screen.height
+        hero = CGRect(x: 0.08 * w, y: 0.105 * h, width: 0.84 * w, height: 0.465 * h)
+        heading = CGRect(x: 0.07 * w, y: 0.11 * h, width: 0.86 * w, height: 0.044 * h)
+        number = CGRect(x: 0.07 * w, y: 0.16 * h, width: 0.86 * w, height: 0.16 * h)
+        axis = h * 0.893
     }
 }
 
@@ -140,36 +135,77 @@ struct YearRecapPose: Equatable {
     var wings: CGFloat { liquid.island.width }
 }
 
-/// The part that plays across the whole screen: the title, then month after month rising next to the total.
 struct YearRecapFilmPose: Equatable {
-    /// Seconds since the color started to fill the screen.
     var time = 0.0
-    /// Seconds since the first word of the title.
-    var words = 0.0
-    /// The year behind the title sinking away, and the title making room for the number.
-    var dim = 0.0
-    var rise = 0.0
-    /// Whether the year has started over in January.
-    var playing = false
-    /// The places of the months to come.
+    var title = 0.0
+    var overview = 0.0
     var axis = 0.0
-    /// How many months have begun.
     var month = 0.0
-    /// How many months the total includes. Between two whole numbers it is changing.
-    var counted = 0.0
-    /// The busiest month stepping forward once the year is over.
-    var peak = 0.0
-    /// Everything moving from its place on the screen to its place on the card.
+    var from = 0
+    var to = 0
+    var transition = 0.0
+    var summary = 0.0
     var gather = 0.0
-    /// The months settling over their days on the card.
-    var turn = 0.0
-    /// The months becoming those days, and the curve being drawn above them.
     var settle = 0.0
+}
 
-    /// How far a month has risen. It goes a little too far, like everything the island does, but gathers speed first.
-    func grown(_ index: Int) -> Double {
-        let time = max(month - Double(index), 0) * YearRecapMotion.beat
-        return YearRecapMotion.spring(time - 0.12 * (1 - exp(-time / 0.12)), response: 0.72, damping: 0.72)
+/// A quiet month keeps its place on the axis. Only months with records get a close look.
+struct YearRecapTimeline {
+    struct Stop {
+        let index: Int
+        let arrival, departure: Double
+    }
+
+    let stops: [Stop]
+    let peak: Int?
+    let cover: Int
+    let sweepEnd: Double
+    var compress: Double { sweepEnd + 2.65 }
+    var landed: Double { compress + 1.15 }
+    var yearEnd: Double { landed + 1.8 }
+    var openDuration: Double { yearEnd + 1.3 }
+
+    init(amounts: [Double?]) {
+        let months = amounts.indices.filter { amounts[$0] != nil }
+        let high = amounts.compactMap { $0 }.max() ?? 0
+        let leaders = months.filter { amounts[$0] == high && high > 0 }
+        cover = leaders.first ?? months.first ?? 0
+        let peak = leaders.count == 1 && months.count > 1 ? leaders.first : nil
+        self.peak = peak
+        var time = YearRecapMotion.sweepStart
+        var stops: [Stop] = []
+        for month in months {
+            if let previous = stops.last {
+                time += 0.51 + 0.07 * Double(month - previous.index - 1)
+            }
+            let duration = 0.50 + (month == peak ? 0.95 : 0) + (months.count < 4 ? 0.6 : 0)
+            stops.append(Stop(index: month, arrival: time, departure: time + duration))
+            time += duration
+        }
+        self.stops = stops
+        sweepEnd = time
+    }
+
+    func film(at time: Double) -> YearRecapFilmPose {
+        let previous = stops.last { $0.arrival <= time } ?? stops.first
+        let from = previous?.index ?? 0
+        let next = stops.first { $0.index > from }
+        let to = next?.index ?? from
+        var fraction = 0.0
+        if let previous, let next {
+            fraction = YearRecapMotion.clamp((time - previous.departure) / (next.arrival - previous.departure))
+        }
+        let position = YearRecapMotion.ease(fraction, 0, 1)
+        return YearRecapFilmPose(
+            time: max(time - YearRecapMotion.flood, 0),
+            title: YearRecapMotion.glide(time - YearRecapMotion.titleStart, 1.45)
+                * (1 - YearRecapMotion.ease(time, YearRecapMotion.pullBack, YearRecapMotion.pullBack + 0.65)),
+            overview: YearRecapMotion.ease(time, YearRecapMotion.pullBack, YearRecapMotion.sweepStart - 0.40),
+            axis: YearRecapMotion.ease(time, YearRecapMotion.sweepStart - 0.46, YearRecapMotion.sweepStart + 0.12),
+            month: YearRecapMotion.mix(Double(from), Double(to), position),
+            from: from, to: to, transition: YearRecapMotion.ease(fraction, 0.05, 0.95),
+            summary: YearRecapMotion.ease(time, sweepEnd, sweepEnd + 0.75),
+            settle: YearRecapMotion.ease(time, compress + 0.28, landed + 0.62))
     }
 }
 
@@ -178,22 +214,14 @@ enum YearRecapMotion {
     static let pinch = drop + 0.42
     static let flood = pinch + 0.10
     static let titleStart = flood + 0.62
-    static let dim = titleStart + 2.3
-    static let january = dim + 1.0
-    static let sweepStart = january + 0.55
-    /// How long each month has.
-    static let beat = 0.86
-    static let sweepEnd = sweepStart + 12 * beat
-    static let compress = sweepEnd + 2.6
-    static let turn = compress + 1.20
-    static let landed = turn + 1.05
-    static let yearEnd = landed + 2.0
-    static let openDuration = yearEnd + 1.3
+    static let pullBack = titleStart + 1.94
+    static let sweepStart = pullBack + 1.55
     static let closeDuration = 0.96
     private static let caught = 0.28
     private static let rim: CGFloat = 10
 
-    static func opening(_ time: Double, _ layout: YearRecapLayout) -> YearRecapPose {
+    static func opening(_ time: Double, _ layout: YearRecapLayout, _ timeline: YearRecapTimeline) -> YearRecapPose {
+        let (compress, landed, yearEnd) = (timeline.compress, timeline.landed, timeline.yearEnd)
         // The island draws in before it lets a drop go, and rebounds once the drop is off.
         let gather = ease(time, drop - 0.24, drop)
         let rebound = spring(time - pinch, response: 0.40, damping: 0.46)
@@ -229,31 +257,15 @@ enum YearRecapMotion {
         pose.compact = spring(time - 0.22, response: 0.42, damping: 0.72)
         pose.shadow = ease(time, compress + 0.20, compress + 1.1)
         pose.year = pose.compact * (1 - clamp(2.5 * (gather - rebound))) * (1 - played)
-        pose.month = ease(time, january - 0.3, january + 0.2) * (1 - played)
+        pose.month = ease(time, sweepStart - 0.55, sweepStart) * (1 - ease(time, timeline.sweepEnd, timeline.sweepEnd + 0.35))
         pose.controls = spring(time - yearEnd, response: 0.42, damping: 0.74)
-        pose.film = film(time)
+        pose.film = timeline.film(at: time)
         pose.film.gather = folded
         pose.progress = clamp((time - landed) / (yearEnd - landed))
         pose.hidesIsland = time >= 0.12 && time < yearEnd - 0.20
         pose.backdrop = time >= drop + 0.10
         pose.islandInFront = time >= pinch
         return pose
-    }
-
-    private static func film(_ time: Double) -> YearRecapFilmPose {
-        let month = min(max(time - sweepStart, 0) / beat, 14)
-        return YearRecapFilmPose(
-            time: max(time - flood, 0),
-            words: max(time - titleStart, 0),
-            dim: clamp((time - dim) / (january - dim)),
-            rise: glide(time - dim, 1.25),
-            playing: time >= january,
-            axis: ease(time, january, january + 0.5),
-            month: month,
-            counted: (0..<12).reduce(0) { $0 + clamp(((month - Double($1)) * beat - 0.10) / 0.50) },
-            peak: ease(time, sweepEnd + 0.15, sweepEnd + 0.75) * (1 - ease(time, compress, compress + 0.5)),
-            turn: glide(time - turn, 1.3),
-            settle: clamp((time - turn - 0.70) / 1.5))
     }
 
     /// The card shrinks back to a drop, rises until the island catches it, and the island is
@@ -321,7 +333,7 @@ enum YearRecapMotion {
         return position * position * (3 - 2 * position)
     }
 
-    static func bump(_ time: Double, _ start: Double, _ end: Double) -> Double {
+    private static func bump(_ time: Double, _ start: Double, _ end: Double) -> Double {
         let wave = sin(.pi * clamp((time - start) / (end - start)))
         return wave * wave
     }

@@ -313,10 +313,6 @@ struct WeeklyUsageSnapshotTests {
                "converted caption uses selected currency without a misleading USD-sized headline")
         let wonQuote = CurrencyQuote(currency: .krw, usdRate: 1_300)
         let poundQuote = CurrencyQuote(currency: .gbp, usdRate: 0.5)
-        let usQuote = CurrencyQuote(currency: .usd, usdRate: 1, locale: Locale(identifier: "en_US"))
-        expect([8_338.99, 10, 9.5, 0.001].map(usQuote.short) == ["$8,338", "$10", "$9.50", "<$0.01"]
-            && germanQuote.short(usd: 1_280.06) == "1.152\u{a0}€",
-               "short amounts leave out the cents unless there is little else")
         expect(priced.valueMilestone(for: .usd)?.label(in: .usd) == "$1K"
             && priced.valueMilestone(for: wonQuote)?.label(in: .krw) == "₩1M"
             && priced.valueMilestone(for: poundQuote)?.label(in: .gbp) == "£100",
@@ -442,12 +438,20 @@ struct WeeklyUsageSnapshotTests {
             && card.months.map { card.days[$0].reduce(0) { $0 + $1.total } } == [200, 0, 0, 0, 0, 0, 300, 0, 0, 0, 0, 400],
                "every day of the year belongs to its month")
 
-        expect(card.cumulativeTotal(through: 0, metric: .tokens) == 0
-            && card.cumulativeTotal(through: 1, metric: .tokens) == Double(card.totalTokens),
-               "the opening count runs from zero to the card's total")
-        expect(card.cumulativeTotal(through: 1.0 / 365, metric: .tokens) == 200
-            && card.cumulativeTotal(through: 0.5 / 365, metric: .tokens) == 100,
-               "the opening count follows the days it has passed")
+        let monthly = card.monthlyTotals
+        expect(monthly.map(\.activeDays).reduce(0, +) == card.activeDays
+            && monthly.reduce(0) { $0 + $1.tokens } == card.totalTokens
+            && monthly.reduce(0) { $0 + $1.dollars } == card.totalDollars,
+               "the monthly readings add up to the annual card")
+        let mixed = WeeklyUsageSnapshot.make(buckets: [
+            .claude: [DailyTokenBucket(dayStart: date("2026-01-31 00:00"), tokens: 40, billableTokens: 40, dollars: 2, unpricedTokens: 10),
+                      DailyTokenBucket(dayStart: date("2026-02-01 00:00"), tokens: 12, billableTokens: 12, dollars: nil, unpricedTokens: 0)],
+            .codex: [DailyTokenBucket(dayStart: date("2026-01-31 00:00"), tokens: 100, billableTokens: 100, dollars: 9, unpricedTokens: 0)]
+        ], period: .lastYear, now: newYear, calendar: calendar).monthlyTotals
+        expect(mixed[0].activeDays == 1 && mixed[0].amount(for: .tokens) == 140 && mixed[0].amount(for: .apiValue) == 11
+            && mixed[0].unpricedTokens == 10, "shared days count once, with money and tokens kept separate")
+        expect(mixed[1].unpricedTokens == 12 && mixed[1].activeDays == 1 && mixed[2].unpricedTokens == 0
+            && mixed[2].activeDays == 0, "a month with unpriced usage is distinct from an empty month")
         expect(card.showsContributions && !WeeklyUsageSnapshot.make(buckets: [:], now: newYear, calendar: calendar).showsContributions,
                "only the full-year card has a contribution chart")
         expect(card.contributionCell(at: 0) == (0, 4) && card.contributionCell(at: 3) == (1, 0)

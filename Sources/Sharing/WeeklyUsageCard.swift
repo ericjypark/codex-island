@@ -35,28 +35,25 @@ struct WeeklyUsageCard: View {
         case .story: return .yearStory
         }
     }
-    /// The headline number with this much of the period played, in pieces set side by side.
-    func headline(through sweep: Double = 1) -> [AttributedString] {
-        guard metric == .tokens else { return [money(through: sweep)] }
-        let tokens = WeeklyUsageSnapshot.compactTokens(sweep < 1
-            ? Int(snapshot.cumulativeTotal(through: sweep, metric: .tokens)) : snapshot.totalTokens)
-        let font = Font.system(size: compact ? 94 : 112, weight: .regular, design: .rounded)
-        return [(tokens.value, -3.0, theme.foreground), (tokens.unit, -2.0, theme.secondary)].map {
-            var piece = AttributedString($0.0)
-            piece.font = font
-            piece.tracking = $0.1
-            piece.foregroundColor = $0.2
-            return piece
+    func headline(month: WeeklyUsageSnapshot.Month? = nil, palette: WeeklyCardTheme? = nil) -> [Text] {
+        let colors = palette ?? theme
+        if metric == .apiValue {
+            if let month, month.tokens > 0 && month.tokens == month.unpricedTokens {
+                return [Text("Unpriced").font(.system(size: 78, weight: .regular, design: .rounded))]
+            }
+            let unpriced = month.map { $0.unpricedTokens > 0 } ?? snapshot.hasPartialPricing
+            let suffix = unpriced || snapshot.hasPartialRecords ? "+" : ""
+            return [money(usd: month?.dollars ?? snapshot.totalDollars, suffix: suffix, theme: colors)]
         }
+        let tokens = WeeklyUsageSnapshot.compactTokens(month?.tokens ?? snapshot.totalTokens)
+        let font = Font.system(size: compact ? 94 : 112, weight: .regular, design: .rounded)
+        return [Text(tokens.value).font(font).tracking(-3),
+                Text(tokens.unit).font(font).tracking(-2).foregroundColor(colors.secondary)]
     }
     static let headlineSpacing: CGFloat = 4
 
-    var title: Text { styledTitle(titleText) }
-    var titleText: String {
-        metric == .apiValue && quote.currency == .usd ? snapshot.valueHeadline : snapshot.tokenHeadline
-    }
-    func styledTitle(_ text: String) -> Text {
-        Text(text)
+    var title: Text {
+        Text(metric == .apiValue && quote.currency == .usd ? snapshot.valueHeadline : snapshot.tokenHeadline)
             .font(.system(size: (compact ? 32 : 36) * titleScale, weight: .medium))
             .tracking(-1.1)
     }
@@ -134,7 +131,7 @@ struct WeeklyUsageCard: View {
             }
 
             if metric == .apiValue {
-                Text(headline()[0])
+                headline()[0]
                     .lineLimit(1)
                     .minimumScaleFactor(0.42)
                     .recapSlot(.headline)
@@ -155,7 +152,7 @@ struct WeeklyUsageCard: View {
                 }
             } else {
                 HStack(alignment: .firstTextBaseline, spacing: Self.headlineSpacing) {
-                    ForEach(Array(headline().enumerated()), id: \.offset) { Text($0.element) }
+                    ForEach(Array(headline().enumerated()), id: \.offset) { $0.element }
                 }
                 .lineLimit(1)
                 .minimumScaleFactor(0.5)
@@ -177,9 +174,8 @@ struct WeeklyUsageCard: View {
         }
     }
 
-    private func money(through sweep: Double) -> AttributedString {
-        var amount = quote.attributed(usd: sweep < 1
-            ? snapshot.cumulativeTotal(through: sweep, metric: .apiValue) : snapshot.totalDollars)
+    private func money(usd: Double, suffix: String, theme: WeeklyCardTheme) -> Text {
+        var amount = quote.attributed(usd: usd)
         for run in Array(amount.runs) {
             let isInteger = run.numberPart == .integer || run.numberSymbol == .groupingSeparator
             let isCurrency = run.numberSymbol == .currency || String(amount[run.range].characters) == "<"
@@ -188,10 +184,10 @@ struct WeeklyUsageCard: View {
             amount[run.range].font = .system(size: size, weight: .regular, design: .rounded)
             amount[run.range].foregroundColor = isInteger ? theme.foreground : theme.secondary
         }
-        var suffix = AttributedString(snapshot.valueSuffix)
+        var suffix = AttributedString(suffix)
         suffix.font = .system(size: compact ? 34 : 40, weight: .regular, design: .rounded)
         suffix.foregroundColor = theme.secondary
-        return amount + suffix
+        return Text(amount + suffix)
     }
 
     private var providerLegend: some View {
@@ -471,33 +467,11 @@ struct WeeklyContributionChart: View {
         .accessibilityHidden(true)
     }
 
-    private func pitch(in size: CGSize) -> CGFloat {
-        min((size.width + gap) / CGFloat(snapshot.contributionCell(at: snapshot.days.count - 1).column + 1), (size.height - rail + gap) / 7)
-    }
-
-    /// The days of each month as one block, and where its name starts.
-    func months(in size: CGSize) -> [(block: CGRect, name: CGPoint)] {
-        let pitch = pitch(in: size)
-        return snapshot.months.map { days in
-            let cell = snapshot.contributionCell(at: days.lowerBound)
-            let left = CGFloat(cell.column) + CGFloat(cell.row) / 7
-            return (CGRect(x: left * pitch, y: rail, width: CGFloat(days.count) / 7 * pitch - gap, height: 7 * pitch - gap),
-                    CGPoint(x: CGFloat(cell.column) * pitch, y: 0))
-        }
-    }
-
-    /// The name of a month as it stands above its days.
-    func name(ofMonthStarting date: Date) -> Text {
-        Text(snapshot.dateText(date, format: "MMM").uppercased())
-            .font(.system(size: 10, weight: .medium, design: .monospaced))
-            .foregroundColor(theme.secondary)
-    }
-
     func draw(in context: inout GraphicsContext, size: CGSize) {
         // Unpriced days would vanish if this followed API value, so it always shows tokens.
         let scale = UsageIntensityScale(values: snapshot.days.map(\.total))
         let columns = snapshot.contributionCell(at: snapshot.days.count - 1).column + 1
-        let pitch = pitch(in: size)
+        let pitch = min((size.width + gap) / CGFloat(columns), (size.height - rail + gap) / 7)
         for (index, day) in snapshot.days.enumerated() {
             let cell = snapshot.contributionCell(at: index)
             let origin = CGPoint(x: CGFloat(cell.column) * pitch, y: rail + CGFloat(cell.row) * pitch)
@@ -510,7 +484,10 @@ struct WeeklyContributionChart: View {
             if lit < 1 { context.fill(tile, with: .color(empty.opacity(1 - lit))) }
             context.fill(tile, with: .color(fill.opacity(lit)))
             if snapshot.calendar.component(.day, from: day.date) == 1 {
-                context.draw(name(ofMonthStarting: day.date), at: CGPoint(x: origin.x, y: 0), anchor: .topLeading)
+                let label = Text(snapshot.dateText(day.date, format: "MMM").uppercased())
+                    .font(.system(size: 10, weight: .medium, design: .monospaced))
+                    .foregroundColor(theme.secondary)
+                context.draw(label, at: CGPoint(x: origin.x, y: 0), anchor: .topLeading)
             }
         }
     }

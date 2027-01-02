@@ -88,16 +88,6 @@ struct CurrencyQuote {
         return amount.formatted(style.attributed)
     }
 
-    /// An amount without the cents, unless there is little else.
-    func short(usd: Double) -> String {
-        var amount = attributed(usd: usd)
-        guard converted(usd: usd) >= 10 else { return String(amount.characters) }
-        for run in Array(amount.runs).reversed() where run.numberPart == .fraction || run.numberSymbol == .decimalSeparator {
-            amount.removeSubrange(run.range)
-        }
-        return String(amount.characters)
-    }
-
     func milestoneLabel(amount: Double) -> String {
         let style = FloatingPointFormatStyle<Double>.Currency(code: currency.rawValue)
             .locale(locale).precision(.fractionLength(0))

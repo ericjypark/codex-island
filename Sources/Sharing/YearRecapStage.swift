@@ -116,13 +116,13 @@ struct YearRecapStage: View {
 
     private func present() {
         began = Date()
-        withAnimation(.linear(duration: YearRecapMotion.openDuration)) { openClock = YearRecapMotion.openDuration }
+        withAnimation(.linear(duration: year.timeline.openDuration)) { openClock = year.timeline.openDuration }
     }
 
     private func dismiss() {
         guard closingFrom == nil, let began else { return }
-        let elapsed = min(Date().timeIntervalSince(began), YearRecapMotion.openDuration)
-        closingFrom = YearRecapMotion.opening(elapsed, layout())
+        let elapsed = min(Date().timeIntervalSince(began), year.timeline.openDuration)
+        closingFrom = YearRecapMotion.opening(elapsed, layout(), year.timeline)
         withAnimation(.linear(duration: YearRecapMotion.closeDuration)) { closeClock = YearRecapMotion.closeDuration }
         DispatchQueue.main.asyncAfter(deadline: .now() + YearRecapMotion.closeDuration + 0.03, execute: onClosed)
     }
@@ -147,13 +147,13 @@ struct YearRecapScene: View, Animatable {
 
     var body: some View {
         let pose = closingFrom.map { YearRecapMotion.closing(closeClock, from: $0, layout) }
-            ?? YearRecapMotion.opening(openClock, layout)
+            ?? YearRecapMotion.opening(openClock, layout, year.timeline)
         GeometryReader { geometry in
             let center = geometry.size.width / 2
             ZStack {
                 // A fully clear window would let clicks through to whatever is behind it.
                 Color.black.opacity(0.01)
-                    .onTapGesture { if openClock >= YearRecapMotion.yearEnd { onDismiss() } }
+                    .onTapGesture { if openClock >= year.timeline.yearEnd { onDismiss() } }
                 YearRecapLiquidShape(liquid: pose.liquid).fill(.black)
                     .opacity(pose.mass)
                 surface(pose, in: geometry.size)
@@ -162,10 +162,10 @@ struct YearRecapScene: View, Animatable {
                     if pose.islandInFront {
                         YearRecapLiquidShape(liquid: YearRecapLiquid(island: pose.liquid.island)).fill(.black)
                     }
-                    Text(card.snapshot.dateText(card.snapshot.interval.start, format: "yyyy"))
+                    Text(year.label)
                         .materialized(pose.year)
                         .position(x: center + pose.wings / 2 - YearRecapLayout.wingInset, y: layout.notch.height / 2)
-                    YearRecapMonthReel(position: pose.film.month)
+                    YearRecapMonthReel(film: pose.film, months: year.months)
                         .materialized(pose.month)
                         .position(x: center - pose.wings / 2 + YearRecapLayout.wingInset, y: layout.notch.height / 2)
                 }
@@ -275,20 +275,14 @@ struct YearRecapLiquidShape: Shape {
 
 /// Month names roll past like a picker while the year plays.
 private struct YearRecapMonthReel: View {
-    let position: Double
-    private static let names: [String] = {
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        return formatter.shortMonthSymbols
-    }()
+    let film: YearRecapFilmPose
+    let months: [YearRecapYear.Month]
 
     var body: some View {
-        let month = min(Int(position), 11)
-        let turn = month == 11 ? 0 : YearRecapMotion.ease(position - Double(month), 0.6, 1)
         ZStack {
-            Text(Self.names[month]).offset(y: -14 * turn).opacity(1 - turn).blur(radius: 2 * turn)
-            if turn > 0 {
-                Text(Self.names[month + 1]).offset(y: 14 * (1 - turn)).opacity(turn).blur(radius: 2 * (1 - turn))
+            Text(months[film.from].tick).offset(y: -14 * film.transition).opacity(1 - film.transition)
+            if film.transition > 0 {
+                Text(months[film.to].tick).offset(y: 14 * (1 - film.transition)).opacity(film.transition)
             }
         }
     }

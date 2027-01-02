@@ -11,12 +11,11 @@ tag was cut.
 ### Added
 
 - A usage card for all of 2026. If you update in January and have 2026 usage on
-  this Mac, a drop from the island fills the screen once, and your year rises
-  month by month: each month is an island as tall as what you used in it, with
-  the amount above and the total counting along. Then everything folds into a
-  single card. The card goes back into the island when you close it, and stays
-  available as **Last year** in the card's Period menu. A contribution chart
-  shows each day's tokens in the color of the provider you used most that day.
+  this Mac, a drop from the island fills the screen once. A light follows
+  your monthly usage from January to December, pausing at your busiest month.
+  The annual total and daily activity come together on a single card. Close it
+  to return it to the island or choose **Last year** in the card's Period menu
+  to see it again. Each day takes the color of its most-used provider.
 
 ### Changed
 

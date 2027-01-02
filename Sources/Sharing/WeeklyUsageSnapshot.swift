@@ -146,6 +146,7 @@ struct WeeklyUsageSnapshot {
         let date: Date
         let tokens: [IslandProvider: Int]
         let dollars: [IslandProvider: Double]
+        let unpricedTokens: Int
         var id: Date { date }
         var total: Int { tokens.values.reduce(0, +) }
         var totalDollars: Double { dollars.values.reduce(0, +) }
@@ -218,6 +219,7 @@ struct WeeklyUsageSnapshot {
         var totals: [Date: [IslandProvider: Int]] = [:]
         var dollars: [Date: [IslandProvider: Double]] = [:]
         var unpriced: [IslandProvider: Int] = [:]
+        var unpricedByDay: [Date: Int] = [:]
         var recoveredTokens = 0
         for provider in IslandProvider.allCases where included.contains(provider) {
             for bucket in buckets[provider] ?? [] {
@@ -226,18 +228,21 @@ struct WeeklyUsageSnapshot {
                 let tokens = max(0, bucket.tokens)
                 recoveredTokens += min(tokens, max(0, bucket.recoveredTokens ?? 0))
                 totals[day, default: [:]][provider, default: 0] += tokens
+                let unknown: Int
                 if let amount = bucket.dollars, amount.isFinite, amount >= 0 {
                     dollars[day, default: [:]][provider, default: 0] += amount
-                    unpriced[provider, default: 0] += min(tokens, max(0, bucket.unpricedTokens ?? 0))
+                    unknown = min(tokens, max(0, bucket.unpricedTokens ?? 0))
                 } else {
-                    unpriced[provider, default: 0] += tokens
+                    unknown = tokens
                 }
+                unpriced[provider, default: 0] += unknown
+                if unknown > 0 { unpricedByDay[day, default: 0] += unknown }
             }
         }
         let dayCount = max(1, calendar.dateComponents([.day], from: interval.start, to: interval.end).day ?? 1)
         let days = (0..<dayCount).map { offset in
             let date = calendar.date(byAdding: .day, value: offset, to: interval.start) ?? interval.start
-            return Day(date: date, tokens: totals[date] ?? [:], dollars: dollars[date] ?? [:])
+            return Day(date: date, tokens: totals[date] ?? [:], dollars: dollars[date] ?? [:], unpricedTokens: unpricedByDay[date] ?? 0)
         }
         let providers = IslandProvider.allCases.compactMap { provider -> ProviderTotal? in
             let tokens = days.reduce(0) { $0 + ($1.tokens[provider] ?? 0) }
@@ -308,17 +313,28 @@ struct WeeklyUsageSnapshot {
         return zip(starts, starts.dropFirst() + [days.count]).map { $0..<$1 }
     }
 
+    struct Month {
+        let start: Date
+        let tokens, unpricedTokens, activeDays: Int
+        let dollars: Double
+
+        func amount(for metric: WeeklyCardMetric) -> Double {
+            metric == .tokens ? Double(tokens) : dollars
+        }
+    }
+
+    var monthlyTotals: [Month] {
+        months.map { range in
+            let records = days[range]
+            return Month(start: days[range.lowerBound].date, tokens: records.reduce(0) { $0 + $1.total },
+                         unpricedTokens: records.reduce(0) { $0 + $1.unpricedTokens },
+                         activeDays: records.filter { $0.total > 0 }.count, dollars: records.reduce(0) { $0 + $1.totalDollars })
+        }
+    }
+
     var chartLabelDayIndices: [Int] {
         if days.count <= 7 { return Array(days.indices) }
         return (1...5).map { max(0, Int((Double(days.count) * Double($0) / 5).rounded()) - 1) }
-    }
-
-    func cumulativeTotal(through fraction: Double, metric: WeeklyCardMetric) -> Double {
-        let position = min(max(fraction, 0), 1) * Double(days.count)
-        return days.enumerated().reduce(0) { total, item in
-            let value = metric == .apiValue ? item.element.totalDollars : Double(item.element.total)
-            return total + value * min(max(position - Double(item.offset), 0), 1)
-        }
     }
 
     var chartPointIndices: [Int] {
