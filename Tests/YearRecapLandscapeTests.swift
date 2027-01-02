@@ -118,19 +118,15 @@ struct YearRecapLandscapeTests {
         let screen = CGSize(width: 1512, height: 982)
         let frame = YearRecapFilmLayout(screen: screen).calendar
         let plot = YearRecapLandscape(screen: screen, peak: 11, overview: 1)
-        let grid = CGSize(width: 468, height: 62)
         for columns in [53, 54] {
-            let pitch = (grid.width + 1.8) / CGFloat(columns)
-            func rect(_ column: Int) -> CGRect {
-                CGRect(x: CGFloat(column) * pitch, y: 0, width: pitch - 1.8, height: pitch - 1.8)
-            }
-            for column in 0..<columns {
-                let tile = rect(column)
-                let center = frame.minX + tile.midX * frame.width / grid.width
-                let sweep = YearRecapSweep(light: CGPoint(x: center, y: 200), frame: frame, grid: grid, summary: 0)
-                expect(abs(sweep.brightness(tile) - 0.5) < 0.0001
-                       && sweep.brightness(tile) == sweep.brightness(tile.offsetBy(dx: 0, dy: pitch * 6)),
-                       "the whole week is half lit directly under the guide")
+            let days = columns * 7
+            for slot in 0..<days {
+                let x = frame.minX + (Double(slot) + 0.5) * frame.width / Double(days)
+                let sweep = YearRecapSweep(light: CGPoint(x: x, y: 200), frame: frame, columns: columns, summary: 0)
+                expect(abs(sweep.brightness(slot) - 0.5) < 0.0001
+                       && (slot == 0 || sweep.brightness(slot - 1) == 1)
+                       && (slot == days - 1 || sweep.brightness(slot + 1) == 0),
+                       "each day gets its own turn under the guide, including across week boundaries")
             }
             let cases: [([Int], Range<Int>)] = [(Array(0..<12), 0..<columns), ([0, 11], 0..<columns), ([4], 17..<23)]
             for (months, weeks) in cases {
@@ -146,41 +142,39 @@ struct YearRecapLandscapeTests {
                     let light = plot.light(film, on: ridge, timeline: year, activeSpan: span)
                     let earlier = year.film(at: time - YearRecapSweep.liftDuration)
                     let trail = plot.light(earlier, on: ridge, timeline: year, activeSpan: span)
-                    return YearRecapSweep(light: light, frame: frame, grid: grid, summary: film.summary, trail: trail.x)
+                    return YearRecapSweep(light: light, frame: frame, columns: columns, summary: film.summary, trail: trail.x)
                 }
-                for column in weeks {
-                    let tile = rect(column)
-                    let lights = frames.map { $0.brightness(tile) }
+                for slot in (weeks.lowerBound * 7)..<(weeks.upperBound * 7) {
+                    let lights = frames.map { $0.brightness(slot) }
                     expect(lights.first == 0 && lights.last == 1 && zip(lights, lights.dropFirst()).allSatisfy { $0 <= $1 },
-                           "the light sweeps through every column exactly once, including across gaps")
-                    expect(frames.allSatisfy { $0.brightness(tile) > 0 || $0.liftedFrame(tile, row: 0) == nil },
-                           "no tile moves ahead of the guide")
+                           "the light sweeps through every day exactly once, including across gaps")
+                    let tile = CGRect(x: 0, y: 0, width: 8, height: 8)
+                    expect(frames.allSatisfy { $0.brightness(slot) > 0 || $0.liftedFrame(tile, slot: slot) == nil },
+                           "no tile moves before its own day")
                 }
             }
+            let folded = YearRecapSweep(light: .zero, frame: frame, columns: columns, summary: 1)
+            expect(folded.brightness(days - 1) == 1, "the fold never clears the last lit day")
         }
-        let folded = YearRecapSweep(light: .zero, frame: frame, grid: grid, summary: 1)
-        expect(folded.brightness(CGRect(x: 461, y: 10, width: 7, height: 7)) == 1,
-               "the fold never clears the last lit week")
     }
 
     static func checkLift() {
-        let frame = CGRect(x: 80, y: 40, width: 600, height: 100)
-        let grid = CGSize(width: 300, height: 50)
+        let columns = 53
+        let frame = CGRect(x: 80, y: 40, width: 1300, height: 100)
         let tile = CGRect(x: 100, y: 0, width: 8, height: 8)
-        func sweep(_ x: CGFloat, trail: CGFloat, summary: Double = 0) -> YearRecapSweep {
-            let light = CGPoint(x: frame.minX + x * 2, y: 0)
-            return YearRecapSweep(light: light, frame: frame, grid: grid, summary: summary,
-                                  trail: frame.minX + trail * 2)
+        func sweep(_ day: CGFloat, trail: CGFloat, summary: Double = 0) -> YearRecapSweep {
+            let step = frame.width / CGFloat(columns * 7)
+            let light = CGPoint(x: frame.minX + day * step, y: 0)
+            return YearRecapSweep(light: light, frame: frame, columns: columns, summary: summary, trail: frame.minX + trail * step)
         }
-        let entering = sweep(tile.midX, trail: 80)
-        let first = entering.liftedFrame(tile, row: 0), last = entering.liftedFrame(tile, row: 6)
-        expect((first?.height ?? 0) > (last?.height ?? 0) && entering.brightness(tile) == 0.5,
-               "the top row opens first while the guide still controls the whole week's color")
-        let peak = sweep(110, trail: 90).liftedFrame(tile, row: 5)
+        let entering = sweep(70.5, trail: 65.5)
+        expect(entering.liftedFrame(tile, slot: 70) != nil && entering.liftedFrame(tile, slot: 71) == nil,
+               "the second day stays still while the first starts to fill")
+        let peak = sweep(72, trail: 67).liftedFrame(tile, slot: 70)
         expect((peak?.midY ?? tile.midY) < tile.midY && peak?.size == tile.size && peak?.midX == tile.midX,
                "the tile lifts in its own column without growing past its final size")
-        expect(sweep(120, trail: 105).liftedFrame(tile, row: 6) == nil
-               && sweep(110, trail: 90, summary: 1).liftedFrame(tile, row: 0) == nil,
+        expect(sweep(76, trail: 71).liftedFrame(tile, slot: 70) == nil
+               && sweep(72, trail: 67, summary: 1).liftedFrame(tile, slot: 70) == nil,
                "the lift settles and cannot restart during the fold")
     }
 

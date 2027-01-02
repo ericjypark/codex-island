@@ -509,7 +509,7 @@ struct WeeklyContributionGrid {
     static let rail: CGFloat = 17
     private let gap: CGFloat = 1.8
     private let cells: [Cell]
-    private let columns: Int
+    let columns: Int
     let activeSpan: ClosedRange<Double>?
 
     init(snapshot: WeeklyUsageSnapshot, theme: WeeklyCardTheme) {
@@ -551,10 +551,11 @@ struct WeeklyContributionGrid {
             let rect = CGRect(origin: origin, size: tileSize)
             let tile = Path(roundedRect: rect, cornerRadius: 1.5)
             if landscape > 0 {
-                let lit = cell.sky == nil ? 0 : (sweep?.brightness(rect) ?? 1)
+                let slot = cell.column * 7 + cell.row
+                let lit = cell.sky == nil ? 0 : (sweep?.brightness(slot) ?? 1)
                 if lit < 1 { sky.fill(tile, with: .color(quiet.opacity(1 - lit))) }
                 if let color = cell.sky, lit > 0 {
-                    let lifted = sweep?.liftedFrame(rect, row: cell.row)
+                    let lifted = sweep?.liftedFrame(rect, slot: slot)
                     let face = lifted.map { Path(roundedRect: $0, cornerRadius: 1.5) } ?? tile
                     sky.fill(face, with: .color(color.opacity(lit)))
                 }

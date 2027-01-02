@@ -166,34 +166,32 @@ struct YearRecapLandscape {
     }
 }
 
-/// The guide and the glow live in screen space. Project the same point into
-/// the grid so even a week spanning two months lights as one column.
+/// Divide each week under the guide into seven consecutive days. Using the
+/// whole column, including its gutter, keeps the beat across week boundaries.
 struct YearRecapSweep {
-    static let liftDuration = 0.20
-    private let x: CGFloat
-    private let trail: CGFloat?
+    static let liftDuration = 0.14
+    private let day: Double
+    private let liftSpan: Double
     private let summary: Double
 
-    init(light: CGPoint, frame: CGRect, grid: CGSize, summary: Double, trail: CGFloat? = nil) {
-        x = (light.x - frame.minX) * grid.width / frame.width
-        self.trail = trail.map { ($0 - frame.minX) * grid.width / frame.width }
+    init(light: CGPoint, frame: CGRect, columns: Int, summary: Double, trail: CGFloat? = nil) {
+        let daysPerPoint = Double(columns * 7) / frame.width
+        day = (light.x - frame.minX) * daysPerPoint
+        liftSpan = trail.map { max(1, (light.x - $0) * daysPerPoint) } ?? 0
         self.summary = summary
     }
 
-    func brightness(_ tile: CGRect) -> Double {
+    func brightness(_ slot: Int) -> Double {
         // The calendar and the curve have different insets on the folded card.
-        max(summary, YearRecapMotion.ease(x, tile.minX, tile.maxX))
+        max(summary, YearRecapMotion.ease(day - Double(slot), 0, 1))
     }
 
-    /// Stagger the lift down the seven rows without delaying the color under the guide.
-    func liftedFrame(_ tile: CGRect, row: Int) -> CGRect? {
-        guard let trail, summary == 0, x > tile.minX, x < tile.maxX || trail < tile.midX else { return nil }
-        let delay = Double(row) * 0.04
-        let entry = (x - tile.minX) / tile.width
-        let grow = YearRecapMotion.ease(entry, delay, 0.76 + delay)
-        let phase = (x - tile.midX) / max(tile.width * 0.5, x - trail)
-        let lift = grow * YearRecapMotion.ease(phase, -0.15, 0.08 + delay)
-            * (1 - YearRecapMotion.ease(phase, 0.08 + delay, 0.76 + delay))
+    func liftedFrame(_ tile: CGRect, slot: Int) -> CGRect? {
+        let age = day - Double(slot)
+        guard summary == 0, age > 0, age < liftSpan else { return nil }
+        let phase = age / liftSpan
+        let grow = YearRecapMotion.ease(phase, 0, 0.32)
+        let lift = grow * (1 - YearRecapMotion.ease(phase, 0.32, 1))
         let inset = tile.height * (1 - grow)
         return tile.insetBy(dx: 0.15 * inset, dy: 0.29 * inset)
             .offsetBy(dx: 0, dy: 0.24 * inset - 0.12 * tile.height * lift)

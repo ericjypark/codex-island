@@ -104,6 +104,9 @@ button should stay under the pointer.
 Click play. The drop should emerge between the provider icons as they retract.
 Press Escape during that motion and check that the island returns to its
 original shape. On replay, the title should keep the drop's color until the
-view pulls back to reveal the monthly provider colors. Compare the chart and
-daily grid in the [full-screen view](images/recap/film.jpg) and the
+view pulls back to reveal the monthly provider colors.
+
+As the guide crosses a week, its days should fill from top to bottom in date
+order. Days without usage should stay dim. Compare the chart and daily grid
+in the [full-screen view](images/recap/film.jpg) and the
 [finished card](images/recap/card.jpg). These examples use synthetic usage.

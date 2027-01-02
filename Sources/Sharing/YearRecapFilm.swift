@@ -269,7 +269,7 @@ struct YearRecapFilm: View {
             let earlier = year.timeline.film(at: film.time + YearRecapMotion.flood - YearRecapSweep.liftDuration)
             trail = plot.light(earlier, on: year.ridge, timeline: year.timeline, activeSpan: year.grid.activeSpan).x
         }
-        let sweep = YearRecapSweep(light: light, frame: frame, grid: grid, summary: film.summary, trail: trail)
+        let sweep = YearRecapSweep(light: light, frame: frame, columns: year.grid.columns, summary: film.summary, trail: trail)
         year.grid.draw(in: cells, size: grid, landscape: landscapeOpacity, sweep: sweep)
     }
 
