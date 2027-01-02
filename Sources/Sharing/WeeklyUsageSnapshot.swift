@@ -313,22 +313,37 @@ struct WeeklyUsageSnapshot {
         return zip(starts, starts.dropFirst() + [days.count]).map { $0..<$1 }
     }
 
-    struct Month {
-        let start: Date
-        let tokens, unpricedTokens, activeDays: Int
-        let dollars: Double
+    struct UsageTotal {
+        var tokens = 0, unpricedTokens = 0, activeDays = 0
+        var dollars = 0.0
+
+        mutating func add(_ day: Day) {
+            let count = day.total
+            tokens += count
+            unpricedTokens += day.unpricedTokens
+            activeDays += count > 0 ? 1 : 0
+            dollars += day.totalDollars
+        }
 
         func amount(for metric: WeeklyCardMetric) -> Double {
             metric == .tokens ? Double(tokens) : dollars
         }
     }
 
+    struct Month {
+        let start: Date
+        let usage, toDate: UsageTotal
+    }
+
     var monthlyTotals: [Month] {
-        months.map { range in
-            let records = days[range]
-            return Month(start: days[range.lowerBound].date, tokens: records.reduce(0) { $0 + $1.total },
-                         unpricedTokens: records.reduce(0) { $0 + $1.unpricedTokens },
-                         activeDays: records.filter { $0.total > 0 }.count, dollars: records.reduce(0) { $0 + $1.totalDollars })
+        var running = UsageTotal()
+        return months.map { range in
+            var usage = UsageTotal()
+            for day in days[range] {
+                usage.add(day)
+                running.add(day)
+            }
+            return Month(start: days[range.lowerBound].date, usage: usage, toDate: running)
         }
     }
 

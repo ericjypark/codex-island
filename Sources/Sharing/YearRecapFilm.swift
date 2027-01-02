@@ -20,7 +20,8 @@ struct YearRecapYear {
     struct Month {
         let name, tick: String
         let headline: [Text]
-        let activeDays: Int
+        let active: Bool
+        let daysToDate: Int
     }
 
     let label: String
@@ -32,15 +33,16 @@ struct YearRecapYear {
     init(card: WeeklyUsageCard) {
         let snapshot = card.snapshot
         let totals = snapshot.monthlyTotals
-        let amounts = totals.map { $0.activeDays > 0 ? $0.amount(for: card.metric) : nil }
+        let amounts = totals.map { $0.usage.activeDays > 0 ? $0.usage.amount(for: card.metric) : nil }
+        let timeline = YearRecapTimeline(amounts: amounts)
+        self.timeline = timeline
         label = snapshot.dateText(snapshot.interval.start, format: "yyyy")
-        months = totals.map {
-            Month(name: snapshot.dateText($0.start, format: "MMMM"), tick: snapshot.dateText($0.start, format: "MMM"),
-                  headline: card.headline(month: $0, palette: .midnight),
-                  activeDays: $0.activeDays)
+        months = totals.enumerated().map { index, month in
+            Month(name: snapshot.dateText(month.start, format: "MMMM"), tick: snapshot.dateText(month.start, format: "MMM"),
+                  headline: card.headline(through: index == timeline.readings.last?.month ? nil : month.toDate, palette: .midnight),
+                  active: month.usage.activeDays > 0, daysToDate: month.toDate.activeDays)
         }
-        timeline = YearRecapTimeline(amounts: amounts)
-        ridge = YearRecapRidge(amounts.map { $0 ?? 0 })
+        ridge = YearRecapRidge(monthly: amounts.map { $0 ?? 0 }, cumulative: totals.map { $0.toDate.amount(for: card.metric) })
         renderer = YearRecapLandscapeRenderer(ridge: ridge)
     }
 }
@@ -95,20 +97,21 @@ struct YearRecapFilm: View {
 
     private func scene(_ plot: YearRecapLandscape, in size: CGSize) -> YearRecapLandscapeRenderer.Scene? {
         guard landscapeOpacity > 0, size.width > 0, size.height > 0 else { return nil }
-        let focus = film.overview < 0.5 || film.summary >= 0.5 ? Double(year.timeline.cover) : film.month
+        let focus = film.overview < 0.5 ? Double(year.timeline.cover) : film.month
         let sun = plot.point(focus, on: year.ridge)
         func vector(_ values: Double...) -> SIMD4<Float> { SIMD4(values.map(Float.init)) }
         return .init(screen: vector(size.width, size.height, displayScale, film.time),
                      plot: vector(plot.left, plot.step, plot.ground, plot.height),
                      surface: vector(size.width / 2 + pose.card.midX, pose.card.midY, pose.card.width / 2, pose.card.height / 2),
                      edge: SIMD2(Float(pose.radius), Float(landscapeOpacity)),
-                     light: vector(sun.x, sun.y, film.overview, year.timeline.peak == nil ? min(0.5, film.summary) : film.summary))
+                     light: vector(sun.x, sun.y, film.overview, film.summary))
     }
 
     private func ridgePath(_ plot: YearRecapLandscape, in size: CGSize) -> Path {
         var path = Path()
         path.move(to: CGPoint(x: min(0, plot.left - plot.step), y: plot.ground))
-        for (index, c) in year.ridge.segments.enumerated() {
+        path.addLine(to: CGPoint(x: plot.left - plot.step, y: plot.ground))
+        for (index, c) in year.ridge.segments(at: film.overview).enumerated() {
             let x = plot.x(Double(index) - 1)
             let y = plot.ground - CGFloat(c.x) * plot.height
             let end = plot.point(Double(index), on: year.ridge)
@@ -116,7 +119,8 @@ struct YearRecapFilm: View {
             path.addCurve(to: end, control1: CGPoint(x: x + plot.step / 3, y: y - CGFloat(c.y) * plot.height / 3),
                           control2: CGPoint(x: end.x - plot.step / 3, y: end.y + slope * plot.height / 3))
         }
-        path.addLine(to: CGPoint(x: max(size.width, plot.x(12)), y: plot.ground))
+        let end = plot.point(12, on: year.ridge)
+        path.addLine(to: CGPoint(x: max(size.width, end.x), y: end.y))
         return path
     }
 
@@ -144,27 +148,25 @@ struct YearRecapFilm: View {
         let unit = min(plot.step / 110, layout.axis / 760)
         let opacity = film.axis * (1 - YearRecapMotion.ease(film.gather, 0, 0.35))
         guard opacity > 0 else { return }
+        let y = layout.axis + 16 * unit * (1 - film.axis)
+        let light = plot.point(film.month, on: year.ridge)
+        var guide = Path()
+        guide.move(to: light)
+        guide.addLine(to: CGPoint(x: light.x, y: y - 27 * unit))
+        context.stroke(guide, with: .color(.white.opacity(0.52 * opacity * (1 - film.summary))),
+                       style: StrokeStyle(lineWidth: 1, dash: [1.5, 4]))
         for (index, month) in year.months.enumerated() {
             let stop = Double(index)
             let point = plot.point(stop, on: year.ridge)
-            let focus = month.activeDays == 0 ? 0 : YearRecapMotion.mix(
-                1 - YearRecapMotion.ease(abs(film.month - stop), 0, 0.8), year.timeline.peak == index ? 1 : 0, film.summary)
+            let focus = month.active ? 1 - YearRecapMotion.ease(abs(film.month - stop), 0, 0.8) : 0
             let passed = max(film.summary, YearRecapMotion.ease(film.month - stop, -0.5, 0))
             var tick = context
             tick.opacity = opacity
-            let y = layout.axis + 16 * unit * (1 - film.axis)
-            if focus > 0 {
-                var path = Path()
-                path.move(to: point)
-                path.addLine(to: CGPoint(x: point.x, y: y - 27 * unit))
-                tick.stroke(path, with: .color(.white.opacity(0.6 * focus)),
-                            style: StrokeStyle(lineWidth: 1, dash: [1.5, 4]))
-            }
             let color = Color.white.opacity(0.44 + 0.23 * passed + 0.33 * focus)
             let label = Text(month.tick.uppercased()).font(.system(size: 18 * unit, weight: .medium, design: .monospaced))
                 .tracking(1.4 * unit).foregroundColor(color)
             tick.draw(label, at: CGPoint(x: point.x, y: y))
-            if month.activeDays > 0 {
+            if month.active {
                 let r = (2.8 + 3.6 * focus) * unit
                 let dot = CGRect(x: point.x - r, y: point.y - r, width: 2 * r, height: 2 * r)
                 tick.fill(Path(ellipseIn: dot), with: .color(.white.opacity(0.23 + passed * 0.77)))
@@ -195,34 +197,37 @@ struct YearRecapFilm: View {
         func draw(_ index: Int, _ side: Double) {
             guard year.months.indices.contains(index) else { return }
             let month = year.months[index]
-            let heading = Text(month.name).font(.system(size: 35, weight: .medium)).tracking(-0.9).foregroundColor(.white)
-            let info = index == year.timeline.peak ? "Peak month" : "\(month.activeDays) active \(month.activeDays == 1 ? "day" : "days")"
+            let heading = Text("Through " + month.name).font(.system(size: 35, weight: .medium)).tracking(-0.9).foregroundColor(.white)
+            let info = "\(month.daysToDate) active \(month.daysToDate == 1 ? "day" : "days")"
             let detail = Text("   /   " + info).font(.system(size: 24, weight: .regular))
-                .foregroundColor(index == year.timeline.peak ? Color(red: 1, green: 0.73, blue: 0.53) : .white.opacity(0.6))
+                .foregroundColor(.white.opacity(0.6))
             var headingFrame = layout.heading
             headingFrame.size.width *= 0.76
             roll([heading + detail], in: headingFrame, by: side - YearRecapMotion.ease(film.transition, 0, 0.88))
-            roll(month.headline.map { $0.foregroundColor(.white) }, in: layout.number, by: side - YearRecapMotion.ease(film.transition, 0.12, 1))
+            if film.summary == 0 {
+                roll(month.headline.map { $0.foregroundColor(.white) }, in: layout.number, by: side - YearRecapMotion.ease(film.transition, 0.12, 1))
+            }
         }
-        draw(film.from, 0)
+        if film.transition < 1 { draw(film.from, 0) }
         if film.transition > 0 { draw(film.to, 1) }
     }
 
     private func drawSummary(in context: GraphicsContext, _ layout: YearRecapFilmLayout) {
         guard let title = slots[.title], let headline = slots[.headline], let flow = slots[.flow], let days = slots[.days],
               film.summary > 0 else { return }
-        var part = context
-        part.opacity = YearRecapMotion.ease(film.summary, 0.36, 1)
-        part.translateBy(x: 0, y: layout.heading.height * (1 - part.opacity))
         func summary(_ theme: WeeklyCardTheme, opacity: Double) {
             guard opacity > 0 else { return }
-            var layer = part
-            layer.opacity *= opacity
+            // The last running total is already the annual total. Only the title changes.
+            var layer = context
+            layer.opacity = opacity
+            let total = card.headline(palette: theme).map { $0.foregroundColor(theme.foreground) }
+            paint(total, in: layer, frame: layout.number, slot: headline)
+            let reveal = YearRecapMotion.ease(film.summary, 0.36, 1)
+            layer.opacity *= reveal
+            layer.translateBy(x: 0, y: layout.heading.height * (1 - reveal))
             var headingFrame = layout.heading
             headingFrame.size.width *= 0.76
             paint([card.title.foregroundColor(theme.foreground)], in: layer, frame: headingFrame, slot: title)
-            let total = card.headline(palette: theme).map { $0.foregroundColor(theme.foreground) }
-            paint(total, in: layer, frame: layout.number, slot: headline)
         }
         if card.theme == .paper { summary(.midnight, opacity: landscapeOpacity) }
         summary(card.theme, opacity: card.theme == .paper ? 1 - landscapeOpacity : 1)

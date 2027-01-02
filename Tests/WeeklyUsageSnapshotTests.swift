@@ -439,19 +439,26 @@ struct WeeklyUsageSnapshotTests {
                "every day of the year belongs to its month")
 
         let monthly = card.monthlyTotals
-        expect(monthly.map(\.activeDays).reduce(0, +) == card.activeDays
-            && monthly.reduce(0) { $0 + $1.tokens } == card.totalTokens
-            && monthly.reduce(0) { $0 + $1.dollars } == card.totalDollars,
+        expect(monthly.map(\.usage.activeDays).reduce(0, +) == card.activeDays
+            && monthly.reduce(0) { $0 + $1.usage.tokens } == card.totalTokens
+            && monthly.reduce(0) { $0 + $1.usage.dollars } == card.totalDollars,
                "the monthly readings add up to the annual card")
+        expect(monthly.map(\.toDate.tokens) == [200, 200, 200, 200, 200, 200, 500, 500, 500, 500, 500, 900]
+            && monthly[11].toDate.activeDays == card.activeDays && monthly[11].toDate.dollars == card.totalDollars,
+               "the recap carries the running total across quiet months and lands on the card's totals")
         let mixed = WeeklyUsageSnapshot.make(buckets: [
             .claude: [DailyTokenBucket(dayStart: date("2026-01-31 00:00"), tokens: 40, billableTokens: 40, dollars: 2, unpricedTokens: 10),
                       DailyTokenBucket(dayStart: date("2026-02-01 00:00"), tokens: 12, billableTokens: 12, dollars: nil, unpricedTokens: 0)],
             .codex: [DailyTokenBucket(dayStart: date("2026-01-31 00:00"), tokens: 100, billableTokens: 100, dollars: 9, unpricedTokens: 0)]
         ], period: .lastYear, now: newYear, calendar: calendar).monthlyTotals
-        expect(mixed[0].activeDays == 1 && mixed[0].amount(for: .tokens) == 140 && mixed[0].amount(for: .apiValue) == 11
-            && mixed[0].unpricedTokens == 10, "shared days count once, with money and tokens kept separate")
-        expect(mixed[1].unpricedTokens == 12 && mixed[1].activeDays == 1 && mixed[2].unpricedTokens == 0
-            && mixed[2].activeDays == 0, "a month with unpriced usage is distinct from an empty month")
+        let january = mixed[0].usage
+        expect(january.activeDays == 1 && january.amount(for: .tokens) == 140 && january.amount(for: .apiValue) == 11
+            && january.unpricedTokens == 10, "shared days count once, with money and tokens kept separate")
+        expect(mixed[1].usage.unpricedTokens == 12 && mixed[1].usage.activeDays == 1 && mixed[2].usage.unpricedTokens == 0
+            && mixed[2].usage.activeDays == 0, "a month with unpriced usage is distinct from an empty month")
+        let march = mixed[2].toDate
+        expect(march.activeDays == 2 && march.tokens == 152 && march.unpricedTokens == 22 && march.dollars == 11,
+               "unpriced tokens carry forward without adding to API value")
         expect(card.showsContributions && !WeeklyUsageSnapshot.make(buckets: [:], now: newYear, calendar: calendar).showsContributions,
                "only the full-year card has a contribution chart")
         expect(card.contributionCell(at: 0) == (0, 4) && card.contributionCell(at: 3) == (1, 0)

@@ -167,14 +167,30 @@ struct YearRecapMotionTests {
         expect(YearRecapMotion.pullBack - YearRecapMotion.titleStart > 1.8, "the title has time to rise into view")
         expect(timeline.compress - timeline.sweepEnd >= 2, "the annual total holds before the fold")
         let sparse = YearRecapTimeline(amounts: [nil, 20, nil, 0, nil, 4])
-        expect(sparse.peak == 1 && sparse.stops.map(\.index) == [1, 3, 5], "skip only empty months, including an active month without priced tokens")
-        expect(sparse.stops[0].departure - sparse.stops[0].arrival > 1.5, "pause at the highest reading")
+        expect(sparse.cover == 1 && sparse.readings.map(\.month) == [1, 3, 5], "skip empty months but keep an active month without priced tokens")
         expect(sparse.openDuration < timeline.openDuration, "a sparse year takes less time")
         expect(sparse.film(at: sparse.yearEnd).month == 5, "the last reading survives the transition to the year")
         let tie = YearRecapTimeline(amounts: [0, 7, 7])
-        expect(tie.peak == nil && tie.cover == 1, "equal readings share the high point")
+        expect(tie.cover == 1, "the cover uses the first of two equal peaks")
         let single = YearRecapTimeline(amounts: [nil, 12, nil])
-        expect(single.peak == nil && single.stops.count == 1 && single.film(at: 0).month == 1, "only one used month needs no comparison")
+        expect(single.film(at: YearRecapMotion.sweepStart).month == 0 && single.film(at: single.arrival).month == 1,
+               "even a single reading gets a climb")
+        let gap = YearRecapTimeline(amounts: [1] + Array(repeating: nil, count: 10) + [12])
+        for year in [timeline, sparse, gap, single] {
+            let frames = stride(from: YearRecapMotion.sweepStart, through: year.arrival, by: 1.0 / 120).map { year.film(at: $0) }
+            let speeds = zip(frames, frames.dropFirst()).map { $1.month - $0.month }
+            expect(speeds.allSatisfy { $0 > 0 }, "the light never stops at a month or reverses across a gap")
+            expect((speeds.first ?? 1) < 0.001 && (speeds.last ?? 1) < 0.001, "the sweep starts and stops gently")
+            let active = year.readings.map(\.month)
+            expect(frames.allSatisfy { active.contains($0.from) && active.contains($0.to) }, "only recorded months get captions")
+            if active.count == 12 {
+                let peak = speeds.firstIndex(of: speeds.max() ?? 0) ?? 0
+                expect(peak > speeds.count * 9 / 10 && speeds[peak] > 2.5 * speeds[120],
+                       "the sweep picks up speed until the final approach")
+                expect(zip(speeds.prefix(peak), speeds.dropFirst()).allSatisfy { $0 < $1 },
+                       "crossing a month never resets the acceleration")
+            }
+        }
     }
 
     static func checkYear(_ layout: YearRecapLayout) {
@@ -187,10 +203,13 @@ struct YearRecapMotionTests {
                    && after.overview >= before.overview && after.overview - before.overview < 0.02,
                    "the year never jumps, \(before) \(after)")
         }
-        for stop in timeline.stops {
-            let held = frames.filter { $0.month == Double(stop.index) && $0.summary == 0 && $0.overview == 1 }
-            expect(held.count >= 59 && held.allSatisfy { $0.from == stop.index && $0.transition == 0 },
-                   "each amount stays still for half a second while the light is on that month")
+        for reading in timeline.readings {
+            let held = frames.filter {
+                $0.summary == 0 && $0.axis == 1 && (($0.from == reading.month && $0.transition == 0)
+                    || ($0.to == reading.month && $0.transition == 1))
+            }
+            expect(held.count >= 24 && held.contains { abs($0.month - Double(reading.month)) < 0.02 },
+                   "the caption holds still as the light crosses its month, even at top speed")
         }
         expect(frames.filter { $0.axis > 0.05 }.allSatisfy { $0.overview > 0.995 }, "the axis fits before it is visible")
         expect(frames.filter { $0.summary > 0 }.allSatisfy { $0.month == 11 }, "the annual total follows the last reading")

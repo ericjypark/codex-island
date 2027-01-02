@@ -35,17 +35,17 @@ struct WeeklyUsageCard: View {
         case .story: return .yearStory
         }
     }
-    func headline(month: WeeklyUsageSnapshot.Month? = nil, palette: WeeklyCardTheme? = nil) -> [Text] {
+    func headline(through total: WeeklyUsageSnapshot.UsageTotal? = nil, palette: WeeklyCardTheme? = nil) -> [Text] {
         let colors = palette ?? theme
         if metric == .apiValue {
-            if let month, month.tokens > 0 && month.tokens == month.unpricedTokens {
+            if let total, total.tokens > 0 && total.tokens == total.unpricedTokens {
                 return [Text("Unpriced").font(.system(size: 78, weight: .regular, design: .rounded))]
             }
-            let unpriced = month.map { $0.unpricedTokens > 0 } ?? snapshot.hasPartialPricing
+            let unpriced = total.map { $0.unpricedTokens > 0 } ?? snapshot.hasPartialPricing
             let suffix = unpriced || snapshot.hasPartialRecords ? "+" : ""
-            return [money(usd: month?.dollars ?? snapshot.totalDollars, suffix: suffix, theme: colors)]
+            return [money(usd: total?.dollars ?? snapshot.totalDollars, suffix: suffix, theme: colors)]
         }
-        let tokens = WeeklyUsageSnapshot.compactTokens(month?.tokens ?? snapshot.totalTokens)
+        let tokens = WeeklyUsageSnapshot.compactTokens(total?.tokens ?? snapshot.totalTokens)
         let font = Font.system(size: compact ? 94 : 112, weight: .regular, design: .rounded)
         return [Text(tokens.value).font(font).tracking(-3),
                 Text(tokens.unit).font(font).tracking(-2).foregroundColor(colors.secondary)]

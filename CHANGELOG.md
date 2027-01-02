@@ -11,8 +11,8 @@ tag was cut.
 ### Added
 
 - A usage card for all of 2026. If you update in January and have 2026 usage on
-  this Mac, a drop from the island fills the screen once. A light follows
-  your monthly usage from January to December, pausing at your busiest month.
+  this Mac, a drop from the island fills the screen once. A light picks up
+  speed as it follows your running total through the year.
   The annual total and daily activity come together on a single card. Close it
   to return it to the island or choose **Last year** in the card's Period menu
   to see it again. Each day takes the color of its most-used provider.

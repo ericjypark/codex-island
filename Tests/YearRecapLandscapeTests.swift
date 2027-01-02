@@ -20,12 +20,19 @@ struct YearRecapLandscapeTests {
             Array(repeating: 0, count: 12)
         ]
         for amounts in years {
-            let ridge = YearRecapRidge(amounts)
+            let cumulative = amounts.indices.map { amounts[...$0].reduce(0, +) }
+            let ridge = YearRecapRidge(monthly: amounts, cumulative: cumulative)
             let high = amounts.max() ?? 0
+            let total = amounts.reduce(0, +)
             for (i, amount) in amounts.enumerated() {
-                let height = high > 0 ? amount / high : 0
-                expect(abs(ridge.height(at: Double(i)) - height) < 0.00001, "each reading is on the same scale")
+                let cover = high > 0 ? amount / high : 0
+                let height = total > 0 ? cumulative[i] / total : 0
+                expect(abs(ridge.height(at: Double(i), overview: 0) - cover) < 0.00001, "the title rises above the monthly peak")
+                expect(abs(ridge.height(at: Double(i), overview: 0.5) - (cover + height) / 2) < 0.00001,
+                       "the two silhouettes meet during the pullback")
+                expect(abs(ridge.height(at: Double(i)) - height) < 0.00001, "the light passes through each actual running total")
             }
+            expect(ridge.height(at: 11) == ridge.height(at: 13), "the right edge stays at the final height")
             for i in -1...11 {
                 let a = ridge.height(at: Double(i)), b = ridge.height(at: Double(i + 1))
                 var previous = a
@@ -33,7 +40,7 @@ struct YearRecapLandscapeTests {
                     let value = ridge.height(at: Double(i) + Double(sample) / 100)
                     expect(value.isFinite && value >= min(a, b) - 0.00001 && value <= max(a, b) + 0.00001,
                            "the line cannot invent a new peak between readings")
-                    expect(a < b ? value >= previous - 0.00001 : value <= previous + 0.00001, "the line never doubles back")
+                    expect(value >= previous - 0.00001, "the cumulative line never dips, even after a peak")
                     previous = value
                 }
             }
@@ -67,7 +74,7 @@ struct YearRecapLandscapeTests {
 
     static func checkShader() {
         guard MTLCreateSystemDefaultDevice() != nil else { print("No Metal device for the rendering test."); return }
-        let ridge = YearRecapRidge([1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1])
+        let ridge = YearRecapRidge(monthly: [1] + Array(repeating: 0, count: 11), cumulative: Array(repeating: 1, count: 12))
         let (width, height) = (600, 240)
         guard let renderer = YearRecapLandscapeRenderer(ridge: ridge),
               let canvas = renderer.canvas(SIMD2(width, height)) else { expect(false, "the shader compiles"); return }

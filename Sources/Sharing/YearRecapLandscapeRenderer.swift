@@ -26,11 +26,11 @@ final class YearRecapLandscapeRenderer {
     private let device: MTLDevice
     private let queue: MTLCommandQueue
     private let pipeline: MTLRenderPipelineState
-    private let segments: [SIMD4<Float>]
+    private let ridge: YearRecapRidge
 
     init?(ridge: YearRecapRidge) {
-        guard ridge.segments.count == 13 else { return nil }
-        self.segments = ridge.segments
+        guard ridge.segments(at: 0).count == 13, ridge.segments(at: 1).count == 13 else { return nil }
+        self.ridge = ridge
         let descriptor = MTLRenderPipelineDescriptor()
         guard let device = MTLCreateSystemDefaultDevice(), let queue = device.makeCommandQueue(),
               let library = try? device.makeLibrary(source: Self.shader, options: nil)
@@ -68,6 +68,7 @@ final class YearRecapLandscapeRenderer {
         pass.colorAttachments[0].storeAction = .store
         guard let commands = queue.makeCommandBuffer(), let encoder = commands.makeRenderCommandEncoder(descriptor: pass) else { return }
         var uniforms = scene
+        let segments = ridge.segments(at: Double(scene.light.z))
         encoder.setRenderPipelineState(pipeline)
         encoder.setFragmentBytes(&uniforms, length: MemoryLayout<Scene>.stride, index: 0)
         encoder.setFragmentBytes(segments, length: MemoryLayout<SIMD4<Float>>.stride * segments.count, index: 1)
@@ -114,18 +115,20 @@ final class YearRecapLandscapeRenderer {
         float2 sun = (p - u.light.xy) / u.screen.y;
         float glow = length(sun);
         float intro = 1.0 - u.light.z;
-        // Dim the sun before it changes from the cover to the first reading, then back to the peak.
-        float focus = smoothstep(0.5, 0.96, u.light.z) * (1.0 - smoothstep(0.0, 0.5, u.light.w));
-        float shine = focus + smoothstep(0.5, 1.0, u.light.w) + 1.0 - smoothstep(0.0, 0.5, u.light.z);
-        float past = 1.0 - smoothstep(-0.04, 0.14, sun.x);
-        float lit = mix(1.0, past, focus);
+        // Dim the sun as the view pulls back, then follow the rising edge to the end.
+        float focus = smoothstep(0.5, 0.96, u.light.z);
+        float rise = saturate((u.plot.z - u.light.y) / max(1.0, u.plot.w));
+        float shine = focus * (0.85 + 0.40 * rise) + 1.0 - smoothstep(0.0, 0.5, u.light.z);
+        float past = 1.0 - smoothstep(-0.025, 0.20, sun.x);
+        float lit = mix(1.0, past, focus * (1.0 - u.light.w));
         float x = uv.x * aspect;
         float dusk = exp(-abs(below) * 7.0);
         float beam = shine * exp(-glow * mix(7.0, 3.0, intro));
         float3 gold = float3(1.0,0.39,0.16);
         float3 ice = float3(0.36,0.64,1.0);
         float3 ink = float3(0.018,0.026,0.073);
-        float3 sky = ink + float3(0.033,0.062,0.16) * uv.y;
+        float3 night = ink + float3(0.033,0.062,0.16) * uv.y;
+        float3 sky = night;
         sky += float3(0.075,0.16,0.42) * dusk * (0.4 + 0.6 * lit);
         sky += float3(0.17,0.18,0.31) * exp(-abs(below) * 28.0) * (0.25 + 0.75 * lit);
         sky += gold * beam * 0.8 + float3(0.95,0.65,0.42) * shine * exp(-glow * 21.0);
@@ -140,7 +143,7 @@ final class YearRecapLandscapeRenderer {
             float stripe = 1.0 - smoothstep(0.0, min(0.5, width * 0.97), abs(fract(f + 0.5) - 0.5));
             stripe = mix(stripe, 0.25, smoothstep(0.26,0.72,width));
             float sheen = 0.5 + 0.5 * sin(8.5*x + 7.0*z + 1.7*sin(12.0*x - 4.0*z + 0.26*time) - 0.48*time);
-            float3 lights = mix(ice, float3(1.0,0.58,0.33), shine * exp(-abs(sun.x)*6.0));
+            float3 lights = mix(ice, float3(1.0,0.58,0.33), saturate(shine * exp(-abs(sun.x)*6.0)));
             float3 body = ink + float3(0.035,0.10,0.36) * (0.26 + sheen) + ice * dusk * 0.24;
             body += lights * stripe * (0.22 + 0.64*sheen + 0.25*dusk);
             body *= (0.34 + 0.66 * lit);
@@ -150,7 +153,8 @@ final class YearRecapLandscapeRenderer {
         }
         float rim = exp(-abs(below) / normal * 1.7);
         color += float3(0.82,0.93,1.0) * rim * (0.28 + 0.72 * lit);
-        color += noise(uint2(in.position.xy)) * (0.039 + 0.092 * dusk);
+        color = mix(night, color, 0.54 + 0.46 * lit);
+        color += noise(uint2(in.position.xy)) * (0.039 + 0.092 * dusk * (0.5 + 0.5 * lit));
         float2 d = abs(p - u.surface.xy) - u.surface.zw + u.edge.x;
         float outline = length(max(d, 0.0)) + min(max(d.x, d.y), 0.0) - u.edge.x;
         float mask = saturate(0.5 - outline * u.screen.z);

@@ -149,61 +149,68 @@ struct YearRecapFilmPose: Equatable {
     var settle = 0.0
 }
 
-/// A quiet month keeps its place on the axis. Only months with records get a close look.
 struct YearRecapTimeline {
-    struct Stop {
-        let index: Int
-        let arrival, departure: Double
+    struct Reading {
+        let month: Int
+        let distance: Double
     }
 
-    let stops: [Stop]
-    let peak: Int?
+    let readings: [Reading]
     let cover: Int
-    let sweepEnd: Double
-    var compress: Double { sweepEnd + 2.65 }
+    private var distance: Double { readings.last?.distance ?? 0 }
+    private var travel: Double { 0.50 + 0.76 * distance }
+    var arrival: Double { YearRecapMotion.sweepStart + travel }
+    var sweepEnd: Double { arrival + 0.48 }
+    var compress: Double { sweepEnd + 2.05 }
     var landed: Double { compress + 1.15 }
     var yearEnd: Double { landed + 1.8 }
     var openDuration: Double { yearEnd + 1.3 }
 
     init(amounts: [Double?]) {
-        let months = amounts.indices.filter { amounts[$0] != nil }
-        let high = amounts.compactMap { $0 }.max() ?? 0
-        let leaders = months.filter { amounts[$0] == high && high > 0 }
-        cover = leaders.first ?? months.first ?? 0
-        let peak = leaders.count == 1 && months.count > 1 ? leaders.first : nil
-        self.peak = peak
-        var time = YearRecapMotion.sweepStart
-        var stops: [Stop] = []
-        for month in months {
-            if let previous = stops.last {
-                time += 0.51 + 0.07 * Double(month - previous.index - 1)
-            }
-            let duration = 0.50 + (month == peak ? 0.95 : 0) + (months.count < 4 ? 0.6 : 0)
-            stops.append(Stop(index: month, arrival: time, departure: time + duration))
-            time += duration
+        let active = amounts.indices.filter { amounts[$0] != nil }
+        cover = active.max { (amounts[$0] ?? 0) < (amounts[$1] ?? 0) } ?? 0
+        let lead = active.count == 1 ? 1.0 : 0.38
+        readings = active.enumerated().map { index, month in
+            // Keep the calendar spacing on screen, but give an empty month a quarter of the time.
+            let skipped = month - active[0] - index
+            return Reading(month: month, distance: lead + Double(index) + 0.25 * Double(skipped))
         }
-        self.stops = stops
-        sweepEnd = time
+    }
+
+    /// Ease the clock only at takeoff and landing. Between them the light gains speed
+    /// continuously, even while the text holds on a reading.
+    private func progress(_ elapsed: Double) -> Double {
+        guard elapsed > 0 else { return 0 }
+        guard elapsed < travel else { return 1 }
+        let ramp = min(0.50, travel / 2)
+        let start = max(0, ramp - elapsed)
+        let end = max(0, elapsed - (travel - ramp))
+        let clock = elapsed - ramp / 2 + (start * start - end * end) / (2 * ramp)
+        return YearRecapMotion.zoom(clock / (travel - ramp), 3.4)
     }
 
     func film(at time: Double) -> YearRecapFilmPose {
-        let previous = stops.last { $0.arrival <= time } ?? stops.first
-        let from = previous?.index ?? 0
-        let next = stops.first { $0.index > from }
-        let to = next?.index ?? from
-        var fraction = 0.0
+        let traveled = distance * progress(time - YearRecapMotion.sweepStart)
+        let previous = readings.last { $0.distance <= traveled }
+        let next = readings.first { $0.distance > traveled }
+        let from = previous?.month ?? next?.month ?? 0
+        let to = next?.month ?? from
+        let remaining = (next?.distance ?? traveled) - traveled
+        var position = Double(to) - remaining
         if let previous, let next {
-            fraction = YearRecapMotion.clamp((time - previous.departure) / (next.arrival - previous.departure))
+            // Ease through the extra space in a gap so the light enters and leaves at the same speed.
+            let length = next.distance - previous.distance
+            let extra = Double(to - from) - length
+            position -= extra * YearRecapMotion.ease(remaining, 0, length)
         }
-        let position = YearRecapMotion.ease(fraction, 0, 1)
         return YearRecapFilmPose(
             time: max(time - YearRecapMotion.flood, 0),
             title: YearRecapMotion.glide(time - YearRecapMotion.titleStart, 1.45)
                 * (1 - YearRecapMotion.ease(time, YearRecapMotion.pullBack, YearRecapMotion.pullBack + 0.65)),
             overview: YearRecapMotion.ease(time, YearRecapMotion.pullBack, YearRecapMotion.sweepStart - 0.40),
             axis: YearRecapMotion.ease(time, YearRecapMotion.sweepStart - 0.46, YearRecapMotion.sweepStart + 0.12),
-            month: YearRecapMotion.mix(Double(from), Double(to), position),
-            from: from, to: to, transition: YearRecapMotion.ease(fraction, 0.05, 0.95),
+            month: position, from: from, to: to,
+            transition: from == to ? 0 : 1 - YearRecapMotion.ease(remaining, 0.24, 0.76),
             summary: YearRecapMotion.ease(time, sweepEnd, sweepEnd + 0.75),
             settle: YearRecapMotion.ease(time, compress + 0.28, landed + 0.62))
     }
