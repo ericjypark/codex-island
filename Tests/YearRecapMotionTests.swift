@@ -189,6 +189,10 @@ struct YearRecapMotionTests {
                        "the sweep picks up speed until the final approach")
                 expect(zip(speeds.prefix(peak), speeds.dropFirst()).allSatisfy { $0 < $1 },
                        "crossing a month never resets the acceleration")
+                let arrivals = active.compactMap { month in frames.first { $0.month >= Double(month) }?.time }
+                expect(arrivals.count >= 11 && (1.22...1.30).contains(arrivals[1] - arrivals[0])
+                       && (0.32...0.38).contains(arrivals[10] - arrivals[9]),
+                       "the first two months have room to breathe, October to November takes about a third of a second")
             }
         }
     }
@@ -204,12 +208,10 @@ struct YearRecapMotionTests {
                    "the year never jumps, \(before) \(after)")
         }
         for reading in timeline.readings {
-            let held = frames.filter {
-                $0.summary == 0 && $0.axis == 1 && (($0.from == reading.month && $0.transition == 0)
-                    || ($0.to == reading.month && $0.transition == 1))
-            }
-            expect(held.count >= 24 && held.contains { abs($0.month - Double(reading.month)) < 0.02 },
-                   "the caption holds still as the light crosses its month, even at top speed")
+            let caption = frames.filter { $0.summary == 0 && $0.axis == 1 && $0.caption == reading.month }
+            let held = caption.filter { $0.roll == 0 || $0.roll == 1 }
+            expect(caption.count >= 36 && held.count >= 14 && held.contains { abs($0.month - Double(reading.month)) < 0.02 },
+                   "the caption remains visible and the reels settle as the light crosses each month")
         }
         expect(frames.filter { $0.axis > 0.05 }.allSatisfy { $0.overview > 0.995 }, "the axis fits before it is visible")
         expect(frames.filter { $0.summary > 0 }.allSatisfy { $0.month == 11 }, "the annual total follows the last reading")

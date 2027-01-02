@@ -35,20 +35,19 @@ struct WeeklyUsageCard: View {
         case .story: return .yearStory
         }
     }
-    func headline(through total: WeeklyUsageSnapshot.UsageTotal? = nil, palette: WeeklyCardTheme? = nil) -> [Text] {
+    func headline(palette: WeeklyCardTheme? = nil) -> [Text] {
         let colors = palette ?? theme
         if metric == .apiValue {
-            if let total, total.tokens > 0 && total.tokens == total.unpricedTokens {
-                return [Text("Unpriced").font(.system(size: 78, weight: .regular, design: .rounded))]
-            }
-            let unpriced = total.map { $0.unpricedTokens > 0 } ?? snapshot.hasPartialPricing
-            let suffix = unpriced || snapshot.hasPartialRecords ? "+" : ""
-            return [money(usd: total?.dollars ?? snapshot.totalDollars, suffix: suffix, theme: colors)]
+            return [Text(money(theme: colors))]
         }
-        let tokens = WeeklyUsageSnapshot.compactTokens(total?.tokens ?? snapshot.totalTokens)
+        return tokenHeadline(snapshot.totalTokens, theme: colors)
+    }
+
+    func tokenHeadline(_ count: Int, theme: WeeklyCardTheme) -> [Text] {
+        let tokens = WeeklyUsageSnapshot.compactTokens(count)
         let font = Font.system(size: compact ? 94 : 112, weight: .regular, design: .rounded)
         return [Text(tokens.value).font(font).tracking(-3),
-                Text(tokens.unit).font(font).tracking(-2).foregroundColor(colors.secondary)]
+                Text(tokens.unit).font(font).tracking(-2).foregroundColor(theme.secondary)]
     }
     static let headlineSpacing: CGFloat = 4
 
@@ -174,8 +173,13 @@ struct WeeklyUsageCard: View {
         }
     }
 
-    private func money(usd: Double, suffix: String, theme: WeeklyCardTheme) -> Text {
-        var amount = quote.attributed(usd: usd)
+    func money(through total: WeeklyUsageSnapshot.UsageTotal? = nil, theme: WeeklyCardTheme) -> AttributedString {
+        if let total, total.tokens > 0 && total.tokens == total.unpricedTokens {
+            var label = AttributedString("Unpriced")
+            label.font = .system(size: 78, weight: .regular, design: .rounded)
+            return label
+        }
+        var amount = quote.attributed(usd: total?.dollars ?? snapshot.totalDollars)
         for run in Array(amount.runs) {
             let isInteger = run.numberPart == .integer || run.numberSymbol == .groupingSeparator
             let isCurrency = run.numberSymbol == .currency || String(amount[run.range].characters) == "<"
@@ -184,10 +188,11 @@ struct WeeklyUsageCard: View {
             amount[run.range].font = .system(size: size, weight: .regular, design: .rounded)
             amount[run.range].foregroundColor = isInteger ? theme.foreground : theme.secondary
         }
-        var suffix = AttributedString(suffix)
+        let unpriced = total.map { $0.unpricedTokens > 0 } ?? snapshot.hasPartialPricing
+        var suffix = AttributedString(unpriced || snapshot.hasPartialRecords ? "+" : "")
         suffix.font = .system(size: compact ? 34 : 40, weight: .regular, design: .rounded)
         suffix.foregroundColor = theme.secondary
-        return Text(amount + suffix)
+        return amount + suffix
     }
 
     private var providerLegend: some View {

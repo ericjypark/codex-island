@@ -165,7 +165,7 @@ struct YearRecapScene: View, Animatable {
                     Text(year.label)
                         .materialized(pose.year)
                         .position(x: center + pose.wings / 2 - YearRecapLayout.wingInset, y: layout.notch.height / 2)
-                    YearRecapMonthReel(film: pose.film, months: year.months)
+                    Text(year.months[pose.film.caption].tick)
                         .materialized(pose.month)
                         .position(x: center - pose.wings / 2 + YearRecapLayout.wingInset, y: layout.notch.height / 2)
                 }
@@ -269,21 +269,6 @@ struct YearRecapLiquidShape: Shape {
             path.addLines(piece.map { CGPoint(x: rect.midX + $0.half, y: $0.y) }
                           + piece.reversed().map { CGPoint(x: rect.midX - $0.half, y: $0.y) })
             path.closeSubpath()
-        }
-    }
-}
-
-/// Month names roll past like a picker while the year plays.
-private struct YearRecapMonthReel: View {
-    let film: YearRecapFilmPose
-    let months: [YearRecapYear.Month]
-
-    var body: some View {
-        ZStack {
-            Text(months[film.from].tick).offset(y: -14 * film.transition).opacity(1 - film.transition)
-            if film.transition > 0 {
-                Text(months[film.to].tick).offset(y: 14 * (1 - film.transition)).opacity(film.transition)
-            }
         }
     }
 }

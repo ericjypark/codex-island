@@ -19,13 +19,14 @@ extension View {
 struct YearRecapYear {
     struct Month {
         let name, tick: String
-        let headline: [Text]
+        let tokens: [Text]
         let active: Bool
         let daysToDate: Int
     }
 
     let label: String
     let months: [Month]
+    let counter: YearRecapCounter?
     let timeline: YearRecapTimeline
     let ridge: YearRecapRidge
     let renderer: YearRecapLandscapeRenderer?
@@ -37,9 +38,12 @@ struct YearRecapYear {
         let timeline = YearRecapTimeline(amounts: amounts)
         self.timeline = timeline
         label = snapshot.dateText(snapshot.interval.start, format: "yyyy")
-        months = totals.enumerated().map { index, month in
+        counter = card.metric == .apiValue ? YearRecapCounter(totals.enumerated().map { index, month in
+            card.money(through: index >= (timeline.readings.last?.month ?? totals.count) ? nil : month.toDate, theme: .midnight)
+        }) : nil
+        months = totals.map { month in
             Month(name: snapshot.dateText(month.start, format: "MMMM"), tick: snapshot.dateText(month.start, format: "MMM"),
-                  headline: card.headline(through: index == timeline.readings.last?.month ? nil : month.toDate, palette: .midnight),
+                  tokens: card.metric == .tokens ? card.tokenHeadline(month.toDate.tokens, theme: .midnight) : [],
                   active: month.usage.activeDays > 0, daysToDate: month.toDate.activeDays)
         }
         ridge = YearRecapRidge(monthly: amounts.map { $0 ?? 0 }, cumulative: totals.map { $0.toDate.amount(for: card.metric) })
@@ -76,18 +80,13 @@ struct YearRecapFilm: View {
                         context.stroke(ridgePath(plot, in: size), with: .color(.white.opacity(landscapeOpacity * 0.7)), lineWidth: 1)
                     }
                     if film.title > 0 { drawCover(in: context, layout, plot, size) }
-                    if film.axis > 0 && film.gather < 1 {
+                    let number = year.counter?.annualFrame(in: context, bounds: layout.number) ?? layout.number
+                    guard film.axis > 0 else { return }
+                    if film.gather < 1 {
                         drawAxis(in: context, layout, plot)
-                        drawMonth(in: context, layout)
+                        drawMonth(in: context, layout, number)
                     }
-                    drawSummary(in: context, layout)
-                    if film.axis > 0 && film.gather < 0.5 {
-                        var metric = context
-                        metric.opacity = 0.63 * film.axis * (1 - YearRecapMotion.ease(film.gather, 0, 0.5))
-                        let label = card.metric == .tokens ? "Tokens" : "API value · " + card.quote.currency.rawValue
-                        metric.draw(Text(label).font(.system(size: min(layout.heading.height * 0.56, size.width * 0.02), weight: .medium))
-                            .foregroundColor(.white), at: CGPoint(x: layout.heading.maxX, y: layout.heading.midY), anchor: .trailing)
-                    }
+                    drawSummary(in: context, layout, number)
                 }
                 .clipShape(shape)
             }
@@ -148,7 +147,7 @@ struct YearRecapFilm: View {
         let unit = min(plot.step / 110, layout.axis / 760)
         let opacity = film.axis * (1 - YearRecapMotion.ease(film.gather, 0, 0.35))
         guard opacity > 0 else { return }
-        let y = layout.axis + 16 * unit * (1 - film.axis)
+        let y = layout.axis
         let light = plot.point(film.month, on: year.ridge)
         var guide = Path()
         guide.move(to: light)
@@ -174,45 +173,25 @@ struct YearRecapFilm: View {
         }
     }
 
-    private func drawMonth(in context: GraphicsContext, _ layout: YearRecapFilmLayout) {
+    private func drawMonth(in context: GraphicsContext, _ layout: YearRecapFilmLayout, _ number: CGRect) {
         let show = film.axis * (1 - YearRecapMotion.ease(film.summary, 0, 0.5))
         guard show > 0 else { return }
-        func roll(_ lines: [Text], in frame: CGRect, by offset: Double) {
-            var part = context
-            part.opacity = show * (1 - YearRecapMotion.ease(abs(offset), 0.05, 0.86))
-            guard part.opacity > 0 else { return }
-            if offset != 0 {
-                part.clipToLayer { mask in
-                    let fade = Gradient(stops: [.init(color: .clear, location: 0), .init(color: .white, location: 0.17),
-                                                .init(color: .white, location: 0.83), .init(color: .clear, location: 1)])
-                    mask.fill(Path(frame.insetBy(dx: -8, dy: -2)), with: .linearGradient(fade,
-                        startPoint: CGPoint(x: 0, y: frame.minY - 2), endPoint: CGPoint(x: 0, y: frame.maxY + 2)))
-                }
-                part.addFilter(.blur(radius: 8 * abs(offset)))
-            }
-            let entry = 0.55 * layout.heading.height * (1 - film.axis - film.summary)
-            part.translateBy(x: 0, y: frame.height * 0.76 * offset + entry)
-            paint(lines, in: part, frame: frame)
+        let month = year.months[film.caption]
+        var layer = context
+        layer.opacity = show
+        let heading = Text("Through " + month.name).font(.system(size: 35, weight: .medium)).tracking(-0.9).foregroundColor(.white)
+        let info = "\(month.daysToDate) active \(month.daysToDate == 1 ? "day" : "days")"
+        let detail = Text("   /   " + info).font(.system(size: 24, weight: .regular)).foregroundColor(.white.opacity(0.6))
+        paint([heading + detail], in: layer, frame: layout.heading)
+        guard film.summary == 0 else { return }
+        if let counter = year.counter {
+            counter.draw(in: layer, frame: number, film: film)
+        } else {
+            paint(month.tokens.map { $0.foregroundColor(.white) }, in: layer, frame: number)
         }
-        func draw(_ index: Int, _ side: Double) {
-            guard year.months.indices.contains(index) else { return }
-            let month = year.months[index]
-            let heading = Text("Through " + month.name).font(.system(size: 35, weight: .medium)).tracking(-0.9).foregroundColor(.white)
-            let info = "\(month.daysToDate) active \(month.daysToDate == 1 ? "day" : "days")"
-            let detail = Text("   /   " + info).font(.system(size: 24, weight: .regular))
-                .foregroundColor(.white.opacity(0.6))
-            var headingFrame = layout.heading
-            headingFrame.size.width *= 0.76
-            roll([heading + detail], in: headingFrame, by: side - YearRecapMotion.ease(film.transition, 0, 0.88))
-            if film.summary == 0 {
-                roll(month.headline.map { $0.foregroundColor(.white) }, in: layout.number, by: side - YearRecapMotion.ease(film.transition, 0.12, 1))
-            }
-        }
-        if film.transition < 1 { draw(film.from, 0) }
-        if film.transition > 0 { draw(film.to, 1) }
     }
 
-    private func drawSummary(in context: GraphicsContext, _ layout: YearRecapFilmLayout) {
+    private func drawSummary(in context: GraphicsContext, _ layout: YearRecapFilmLayout, _ number: CGRect) {
         guard let title = slots[.title], let headline = slots[.headline], let flow = slots[.flow], let days = slots[.days],
               film.summary > 0 else { return }
         func summary(_ theme: WeeklyCardTheme, opacity: Double) {
@@ -221,13 +200,10 @@ struct YearRecapFilm: View {
             var layer = context
             layer.opacity = opacity
             let total = card.headline(palette: theme).map { $0.foregroundColor(theme.foreground) }
-            paint(total, in: layer, frame: layout.number, slot: headline)
+            paint(total, in: layer, frame: number, slot: headline)
             let reveal = YearRecapMotion.ease(film.summary, 0.36, 1)
             layer.opacity *= reveal
-            layer.translateBy(x: 0, y: layout.heading.height * (1 - reveal))
-            var headingFrame = layout.heading
-            headingFrame.size.width *= 0.76
-            paint([card.title.foregroundColor(theme.foreground)], in: layer, frame: headingFrame, slot: title)
+            paint([card.title.foregroundColor(theme.foreground)], in: layer, frame: layout.heading, slot: title)
         }
         if card.theme == .paper { summary(.midnight, opacity: landscapeOpacity) }
         summary(card.theme, opacity: card.theme == .paper ? 1 - landscapeOpacity : 1)

@@ -143,7 +143,8 @@ struct YearRecapFilmPose: Equatable {
     var month = 0.0
     var from = 0
     var to = 0
-    var transition = 0.0
+    var roll = 0.0
+    var caption: Int { roll < 0.5 ? from : to }
     var summary = 0.0
     var gather = 0.0
     var settle = 0.0
@@ -157,8 +158,9 @@ struct YearRecapTimeline {
 
     let readings: [Reading]
     let cover: Int
+    private let boost = 0.09
     private var distance: Double { readings.last?.distance ?? 0 }
-    private var travel: Double { 0.50 + 0.76 * distance }
+    private var travel: Double { 0.50 + 0.76 * distance * (1 - boost) }
     var arrival: Double { YearRecapMotion.sweepStart + travel }
     var sweepEnd: Double { arrival + 0.48 }
     var compress: Double { sweepEnd + 2.05 }
@@ -186,11 +188,17 @@ struct YearRecapTimeline {
         let start = max(0, ramp - elapsed)
         let end = max(0, elapsed - (travel - ramp))
         let clock = elapsed - ramp / 2 + (start * start - end * end) / (2 * ramp)
-        return YearRecapMotion.zoom(clock / (travel - ramp), 3.4)
+        // Keep the opening pace. The extra distance ramps in after halfway with zero initial slope.
+        let phase = clock / (travel - ramp)
+        let finish = max(0, (phase - 0.55) / 0.45)
+        let paced = YearRecapMotion.mix(phase, finish * finish, boost)
+        return YearRecapMotion.zoom(paced, 3.4)
     }
 
     func film(at time: Double) -> YearRecapFilmPose {
-        let traveled = distance * progress(time - YearRecapMotion.sweepStart)
+        let progress = progress(time - YearRecapMotion.sweepStart)
+        let traveled = distance * progress
+        let rollWidth = 0.42 + 0.20 * progress
         let previous = readings.last { $0.distance <= traveled }
         let next = readings.first { $0.distance > traveled }
         let from = previous?.month ?? next?.month ?? 0
@@ -210,7 +218,7 @@ struct YearRecapTimeline {
             overview: YearRecapMotion.ease(time, YearRecapMotion.pullBack, YearRecapMotion.sweepStart - 0.40),
             axis: YearRecapMotion.ease(time, YearRecapMotion.sweepStart - 0.46, YearRecapMotion.sweepStart + 0.12),
             month: position, from: from, to: to,
-            transition: from == to ? 0 : 1 - YearRecapMotion.ease(remaining, 0.24, 0.76),
+            roll: from == to ? 0 : YearRecapMotion.clamp(0.5 + (0.5 - remaining) / rollWidth),
             summary: YearRecapMotion.ease(time, sweepEnd, sweepEnd + 0.75),
             settle: YearRecapMotion.ease(time, compress + 0.28, landed + 0.62))
     }
