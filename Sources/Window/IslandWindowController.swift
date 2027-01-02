@@ -236,6 +236,11 @@ final class IslandWindowController {
     }
 
     private func fadeIn() {
+        // Unlock restores window ordering. The recap may still have the island hidden.
+        if window.alphaValue == 0 {
+            window.orderFrontRegardless()
+            return
+        }
         window.alphaValue = 0
         window.orderFrontRegardless()
         NSAnimationContext.runAnimationGroup { ctx in

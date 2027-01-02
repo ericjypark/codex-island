@@ -119,8 +119,7 @@ struct YearRecapPose: Equatable {
     var logo = 1.0
     var compact = 0.0
     var shadow = 0.0
-    var year = 0.0
-    var month = 0.0
+    var introYear = 0.0
     var controls = 0.0
     var film = YearRecapFilmPose()
     /// What the card adds to the film once it has landed.
@@ -130,7 +129,6 @@ struct YearRecapPose: Equatable {
     /// The real island fades out and in only while the black over it is solid.
     var hidesIsland = false
     var backdrop = false
-    var islandInFront = false
 
     var wings: CGFloat { liquid.island.width }
 }
@@ -245,11 +243,12 @@ enum YearRecapMotion {
 
     static func opening(_ time: Double, _ layout: YearRecapLayout, _ timeline: YearRecapTimeline) -> YearRecapPose {
         let (compress, landed, yearEnd) = (timeline.compress, timeline.landed, timeline.yearEnd)
-        // The island draws in before it lets a drop go, and rebounds once the drop is off.
+        // The island rebounds as the drop breaks free, then retracts behind the opening film.
         let gather = ease(time, drop - 0.24, drop)
         let rebound = spring(time - pinch, response: 0.40, damping: 0.46)
-        let widen = spring(time - 0.10, response: 0.42, damping: 0.48) - spring(time - yearEnd + 0.20, response: 0.30, damping: 0.82)
-        let wings = mix(layout.rest.width, layout.compactWidth, widen) - 58 * (gather - rebound)
+        let widen = spring(time - 0.10, response: 0.42, damping: 0.48)
+        let width = mix(layout.rest.width, layout.compactWidth, widen) - 58 * (gather - rebound)
+        let wings = mix(width, layout.notch.width, ease(time, pinch + 0.06, flood + 0.37))
         let swell = 6 * bump(time, 0.10, 0.40)
 
         // The drop hangs, then floods the screen. The second move starts before the first is over, so it never stops in the air.
@@ -262,12 +261,11 @@ enum YearRecapMotion {
         let flooded = time < compress ? mix(hanging, layout.flood, zoom(flooding, layout.flood.width / layout.drop.width)) : layout.stage
         // The color and the figures shrink as one, so nothing is cut off on the way.
         let folded = zoom(glide(time - compress, 1.4), layout.card.width / layout.stage.width)
-        let played = ease(time, yearEnd - 0.30, yearEnd - 0.05)
 
         let card = mix(flooded, layout.card, folded)
         var pose = YearRecapPose(liquid: YearRecapLiquid(island: CGSize(width: wings, height: layout.rest.height + swell)),
                                  card: card, content: layout.card)
-        pose.mass = ease(time, 0, 0.12) * (1 - ease(time, yearEnd + 0.04, yearEnd + 0.22))
+        pose.mass = ease(time, 0, 0.12) * (1 - ease(open, 0.26, 0.42))
         let round = mix(4.5, layout.drop.width / 2, ease(time, drop, drop + 0.19))
         pose.radius = time < compress ? max(round, min(card.width, card.height) / 2 * ease(open, 0, 0.1))
             : 20 * card.width / layout.card.width
@@ -279,15 +277,13 @@ enum YearRecapMotion {
         pose.logo = 1 - ease(open, 0.02, 0.34)
         pose.compact = spring(time - 0.22, response: 0.42, damping: 0.72)
         pose.shadow = ease(time, compress + 0.20, compress + 1.1)
-        pose.year = pose.compact * (1 - clamp(2.5 * (gather - rebound))) * (1 - played)
-        pose.month = ease(time, sweepStart - 0.55, sweepStart) * (1 - ease(time, timeline.sweepEnd, timeline.sweepEnd + 0.35))
+        pose.introYear = pose.compact * (1 - clamp(2.5 * gather))
         pose.controls = spring(time - yearEnd, response: 0.42, damping: 0.74)
         pose.film = timeline.film(at: time)
         pose.film.gather = folded
         pose.progress = clamp((time - landed) / (yearEnd - landed))
-        pose.hidesIsland = time >= 0.12 && time < yearEnd - 0.20
+        pose.hidesIsland = time >= 0.12
         pose.backdrop = time >= drop + 0.10
-        pose.islandInFront = time >= pinch
         return pose
     }
 
@@ -317,13 +313,12 @@ enum YearRecapMotion {
         pose.logo = mix(start.logo, 1, ease(time, 0.05, 0.17))
         pose.compact = start.compact * leaving
         pose.shadow = start.shadow * (1 - ease(time, 0, 0.18))
-        pose.year = start.year * (1 - ease(time, 0, 0.1))
-        pose.month = start.month * (1 - ease(time, 0, 0.1))
+        pose.introYear = start.introYear * (1 - ease(time, 0, 0.1))
         pose.controls = start.controls * (1 - ease(time, 0, 0.1))
-        pose.mass = mix(start.mass, 1, ease(time, 0, 0.05)) * (1 - ease(time, closeDuration - 0.22, closeDuration))
+        let catchUp = ease(time, 0, start.hidesIsland ? 0.22 : 0.05)
+        pose.mass = mix(start.mass, 1, catchUp) * (1 - ease(time, closeDuration - 0.22, closeDuration))
         pose.hidesIsland = (start.hidesIsland || time >= 0.06) && time < closeDuration - 0.48
         pose.backdrop = false
-        pose.islandInFront = start.islandInFront && time < caught
         return pose
     }
 

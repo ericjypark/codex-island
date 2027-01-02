@@ -154,24 +154,18 @@ struct YearRecapScene: View, Animatable {
                 // A fully clear window would let clicks through to whatever is behind it.
                 Color.black.opacity(0.01)
                     .onTapGesture { if openClock >= year.timeline.yearEnd { onDismiss() } }
-                YearRecapLiquidShape(liquid: pose.liquid).fill(.black)
-                    .opacity(pose.mass)
-                surface(pose, in: geometry.size)
-                ZStack {
-                    // The screen fills with color behind the island, not over it.
-                    if pose.islandInFront {
-                        YearRecapLiquidShape(liquid: YearRecapLiquid(island: pose.liquid.island)).fill(.black)
-                    }
-                    Text(year.label)
-                        .materialized(pose.year)
-                        .position(x: center + pose.wings / 2 - YearRecapLayout.wingInset, y: layout.notch.height / 2)
-                    Text(year.months[pose.film.caption].tick)
-                        .materialized(pose.month)
-                        .position(x: center - pose.wings / 2 + YearRecapLayout.wingInset, y: layout.notch.height / 2)
+                if pose.mass > 0 {
+                    YearRecapLiquidShape(liquid: pose.liquid).fill(.black)
+                        .opacity(pose.mass)
                 }
-                .font(Typography.bodyNumber)
-                .foregroundStyle(.white)
-                .opacity(pose.mass)
+                if pose.introYear > 0 {
+                    Text(year.label)
+                        .font(Typography.bodyNumber)
+                        .foregroundStyle(.white)
+                        .materialized(pose.introYear)
+                        .position(x: center + pose.wings / 2 - YearRecapLayout.wingInset, y: layout.notch.height / 2)
+                }
+                surface(pose, in: geometry.size)
                 controls
                     .materialized(pose.controls)
                     .allowsHitTesting(pose.controls > 0.5)

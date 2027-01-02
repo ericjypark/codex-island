@@ -15,6 +15,7 @@ struct YearRecapMotionTests {
         let displays: [(name: String, rest: CGSize, notch: CGSize, screen: CGSize)] = [
             ("notched display", CGSize(width: 261, height: 32), CGSize(width: 185, height: 32), CGSize(width: 1512, height: 982)),
             ("small display", CGSize(width: 226, height: 24), CGSize(width: 150, height: 24), CGSize(width: 1280, height: 720)),
+            ("display without a notch", CGSize(width: 176, height: 24), CGSize(width: 100, height: 24), CGSize(width: 1280, height: 720)),
             ("island pinned open", CGSize(width: 373, height: 38), CGSize(width: 185, height: 38), CGSize(width: 1728, height: 1117))
         ]
         for display in displays {
@@ -39,12 +40,16 @@ struct YearRecapMotionTests {
         expect(opening[0].liquid == island && opening[0].mass == 0, "\(name): starts exactly as the island")
         expect(island.halfWidth(at: layout.rest.height) > 0 && island.halfWidth(at: layout.rest.height + 0.5) == 0
                && abs(island.halfWidth(at: 0) - layout.rest.width / 2) < 0.1, "\(name): the black covers the island to the pixel")
-        expect(finished.liquid == island && finished.mass == 0, "\(name): gives the island back once the year has played")
+        expect(YearRecapMotion.opening(0.8, layout, timeline).introYear > 0.99, "\(name): the opening tile shows the year")
+        let film = opening.dropFirst(Int(ceil(YearRecapMotion.titleStart / frame)))
+        expect(film.allSatisfy { $0.hidesIsland && $0.mass == 0 && $0.introYear == 0 },
+               "\(name): no island or date bar during the film, fold or finished card")
+        expect(finished.hidesIsland && finished.mass == 0, "\(name): the recap keeps the island hidden until dismissal")
         expect(finished.card == layout.card && finished.content == layout.card && finished.radius == 20
                && finished.cover == 0 && finished.logo == 0, "\(name): the card settles in its place")
         expect([finished.film.gather, finished.film.axis, finished.film.overview, finished.film.summary, finished.film.settle].allSatisfy { $0 == 1 }
                && finished.film.month == 11 && finished.film.title == 0, "\(name): the whole year ends up on the card")
-        expect(finished.progress == 1 && finished.controls == 1 && finished.year == 0 && finished.month == 0,
+        expect(finished.progress == 1 && finished.controls == 1 && finished.introYear == 0,
                "\(name): ends on the finished card with its buttons")
         checkDrop(layout, name)
         checkFilm(layout, name)
@@ -53,20 +58,20 @@ struct YearRecapMotionTests {
 
         for start in [0.05, 0.6, 1.2, YearRecapMotion.drop + 0.1, YearRecapMotion.pinch - 0.03, YearRecapMotion.pinch + 0.1,
                       YearRecapMotion.flood + 0.3, YearRecapMotion.titleStart + 0.5, YearRecapMotion.sweepStart + 3,
-                      timeline.compress + 0.3, timeline.openDuration] {
+                      timeline.compress + 0.3, timeline.yearEnd, timeline.openDuration] {
             let from = YearRecapMotion.opening(start, layout, timeline)
             let closing = stride(from: 0, to: YearRecapMotion.closeDuration, by: frame).map {
                 YearRecapMotion.closing($0, from: from, layout)
             }
             let end = YearRecapMotion.closing(YearRecapMotion.closeDuration, from: from, layout)
-            expect(abs(end.wings - layout.rest.width) < 0.5 && outline(end, layout.rest.height) == outline(finished, layout.rest.height)
+            expect(end.liquid.island == layout.rest && outline(end, layout.rest.height) == outline(opening[0], layout.rest.height)
                    && end.mass == 0 && end.compact == 0, "\(name): closing at \(start)s hands back the island as it was")
             let visible = from.rim > 0 ? from.card.maxY : from.card.minY - 1
-            expect(closing[0].card == from.card && closing[0].radius == from.radius
+            expect(closing[0].card == from.card && closing[0].radius == from.radius && closing[0].mass == from.mass
                    && zip(outline(closing[0], visible), outline(from, visible)).allSatisfy { abs($0 - $1) < 0.5 },
                    "\(name): closing at \(start)s continues from the current shape")
             checkFlow([from] + closing, layout, "\(name) closing at \(start)s")
-            expect(closing.allSatisfy { $0.whole == (start == timeline.openDuration) }, "\(name): closing at \(start)s keeps the year in sight")
+            expect(closing.allSatisfy { $0.whole == (start >= timeline.yearEnd) }, "\(name): closing at \(start)s keeps the year in sight")
             expect(!end.hidesIsland && !end.backdrop, "\(name): closing at \(start)s leaves the island and the screen visible")
         }
 
@@ -109,7 +114,7 @@ struct YearRecapMotionTests {
         for (index, pose) in poses.enumerated() {
             expect(pose.liquid.island.height >= layout.rest.height - 0.01, "\(name): never uncovers the notch, frame \(index)")
             expect(pose.card.maxY <= layout.notch.height || abs(pose.card.midX) < 0.5, "\(name): leaves from the middle, frame \(index)")
-            expect(pose.year < 0.15 || pose.wings / 2 - YearRecapLayout.wingInset - 15 >= layout.notch.width / 2,
+            expect(pose.introYear < 0.15 || pose.wings / 2 - YearRecapLayout.wingInset - 15 >= layout.notch.width / 2,
                    "\(name): the notch does not cut the year, frame \(index)")
         }
         for index in poses.indices.dropFirst() where poses[index].hidesIsland != poses[index - 1].hidesIsland {
@@ -144,7 +149,7 @@ struct YearRecapMotionTests {
     static func checkFilm(_ layout: YearRecapLayout, _ name: String) {
         for time in stride(from: YearRecapMotion.titleStart + 0.3, through: timeline.compress, by: 1.0 / 30) {
             let pose = YearRecapMotion.opening(time, layout, timeline)
-            expect(covers(pose, layout) && pose.islandInFront, "\(name): the color fills the screen behind the island at \(time)s")
+            expect(covers(pose, layout), "\(name): the color fills the screen at \(time)s")
         }
         let film = YearRecapFilmLayout(screen: layout.screen)
         expect([film.hero, film.heading, film.number].allSatisfy { CGRect(origin: .zero, size: layout.screen).insetBy(dx: 40, dy: 40).contains($0) }
