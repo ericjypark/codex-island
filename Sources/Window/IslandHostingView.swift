@@ -32,7 +32,7 @@ final class IslandHostingView: NSHostingView<IslandRootView> {
     }
 
     override func hitTest(_ point: NSPoint) -> NSView? {
-        let inside = IslandHitArea.contains(point, island: islandModel.size, window: bounds.size)
+        let inside = IslandHitArea.contains(point, island: islandModel.hitSize, window: bounds.size)
         return inside ? super.hitTest(point) : nil
     }
 

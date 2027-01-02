@@ -26,6 +26,34 @@ struct PageHeightTests {
                 window.contentView?.layoutSubtreeIfNeeded()
                 try? await Task.sleep(nanoseconds: 100_000_000)
             }
+            let rest = model.size
+            var presented = false
+            var plays = 0
+            model.offerRecap(year: 2026, onPresented: { presented = true }) { plays += 1 }
+            await settleLayout()
+            precondition(presented && plays == 0 && model.size.width == rest.width)
+            precondition(model.hitSize.height == rest.height + IslandModel.Recap.height)
+            let row = NSPoint(x: window.frame.width / 2,
+                              y: window.frame.height - rest.height - IslandModel.Recap.height / 2)
+            precondition(window.contentView?.hitTest(row) != nil, "The invitation must accept clicks")
+            model.setState(.expanded)
+            await settleLayout()
+            model.respondToRecap(.play)
+            precondition(model.recapHeight == 0 && model.recap?.year == 2026, "Expanded content hides the invitation")
+            model.setState(.peek)
+            await settleLayout()
+            precondition(model.hitSize.height == rest.height + IslandModel.Recap.height)
+            model.respondToRecap(.dismiss)
+            await settleLayout()
+            precondition(plays == 0 && model.recap == nil && window.contentView?.hitTest(row) == nil,
+                         "Dismissing must restore click-through without starting the film")
+            model.setState(.compact)
+            model.offerRecap(year: 2026, onPresented: {}) { plays += 1 }
+            await settleLayout()
+            model.respondToRecap(.play)
+            model.respondToRecap(.play)
+            await settleLayout()
+            precondition(plays == 1 && model.hitSize == rest, "Play folds the row and opens the recap exactly once")
             model.setState(.expanded)
             var heights: [ScreenPref.Screen: CGFloat] = [:]
             for page in ScreenPref.Screen.allCases {

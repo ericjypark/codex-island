@@ -28,7 +28,8 @@ struct WeeklyCardLaunchGate {
 
     func recapYear(now: Date, calendar: Calendar) -> Int? {
         let today = calendar.gregorian.dateComponents([.year, .month], from: now)
-        guard let year = today.year, today.month == 1,
+        // Keep the launch invitation for people who install 0.5.0 after January.
+        guard let year = today.year, today.month == 1 || (year == 2027 && isPending(version: "0.5.0")),
               defaults.integer(forKey: recapKey) < year - 1 else { return nil }
         return year - 1
     }

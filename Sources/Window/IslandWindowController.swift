@@ -86,6 +86,11 @@ final class IslandWindowController {
     private func installMouseTracking() {
         window.ignoresMouseEvents = true
 
+        // The invitation can open or close under a stationary pointer.
+        model.renderedSize.removeDuplicates().sink { [weak self] _ in
+            self?.updateMouseEventsBasedOnCursor()
+        }.store(in: &subs)
+
         let handler: (NSEvent) -> Void = { [weak self] _ in
             Task { @MainActor in
                 guard let self else { return }
@@ -120,7 +125,7 @@ final class IslandWindowController {
         let win = window.frame
         let local = NSPoint(x: cursor.x - win.minX, y: cursor.y - win.minY)
 
-        let inside = IslandHitArea.contains(local, island: model.size, window: win.size)
+        let inside = IslandHitArea.contains(local, island: model.hitSize, window: win.size)
         if window.ignoresMouseEvents == inside {
             window.ignoresMouseEvents = !inside
         }
@@ -267,5 +272,6 @@ final class IslandWindowController {
         let x = frame.midX - size.width / 2
         let y = frame.maxY - size.height
         window.setFrame(NSRect(x: x, y: y, width: size.width, height: size.height), display: true)
+        updateMouseEventsBasedOnCursor()
     }
 }

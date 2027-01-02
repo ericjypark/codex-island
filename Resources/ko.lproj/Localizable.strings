@@ -414,3 +414,6 @@
 "Last reading - refresh failed" = "마지막 데이터 - 새로 고침 실패";
 "Share or customize" = "공유 및 편집";
 "Close" = "닫기";
+"%@ Recap is here!" = "%@ 리캡이 도착했어요!";
+"%@ Recap" = "%@ 리캡";
+"Open %@ Recap" = "%@ 리캡 열기";

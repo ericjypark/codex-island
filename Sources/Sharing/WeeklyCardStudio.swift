@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import SwiftUI
 
 struct WeeklyCardStudio: View {
@@ -21,8 +22,11 @@ struct WeeklyCardStudio: View {
     private let surface = Color(red: 0.020, green: 0.020, blue: 0.027)
     private let canvas = Color(red: 0.065, green: 0.067, blue: 0.080)
 
-    init(period: WeeklyCardPeriod = .lastSevenDays) {
+    private let periodRequests: PassthroughSubject<WeeklyCardPeriod, Never>
+
+    init(period: WeeklyCardPeriod, periodRequests: PassthroughSubject<WeeklyCardPeriod, Never>) {
         _period = State(initialValue: period)
+        self.periodRequests = periodRequests
     }
 
     private var tier: WeeklyCardTier { snapshot.tier(for: metric, quote: quote ?? .usd) }
@@ -96,6 +100,7 @@ struct WeeklyCardStudio: View {
             if usesFullHistory { history.loadIfNeeded() }
         }
         .onChange(of: included) { _ in status = nil }
+        .onReceive(periodRequests) { period = $0 }
         .onChange(of: store.lastUpdated) { _ in
             now = Date()
             status = nil

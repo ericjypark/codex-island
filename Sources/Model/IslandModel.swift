@@ -9,6 +9,22 @@ final class IslandModel: ObservableObject {
         case expanded
     }
 
+    enum RecapAction { case play, dismiss }
+
+    struct Recap {
+        static let height: CGFloat = 34
+        let year: Int
+        let onPresented: () -> Void
+        let play: () -> Void
+    }
+
+    @Published private(set) var recap: Recap?
+    var recapHeight: CGFloat { recap != nil && state != .expanded ? Recap.height : 0 }
+
+    // Track the presented silhouette without invalidating the view driving its animation.
+    let renderedSize = CurrentValueSubject<CGSize?, Never>(nil)
+    var hitSize: CGSize { renderedSize.value ?? size }
+
     /// Fired when a swipe tries to page past either end of the carousel.
     /// `PagedContent` turns it into a small rubber-band nudge so the
     /// dead-end gesture gets visible feedback instead of silently doing
@@ -55,6 +71,25 @@ final class IslandModel: ObservableObject {
         guard new != state else { return }
         state = new
         recomputeSize()
+    }
+
+    func offerRecap(year: Int, onPresented: @escaping () -> Void, play: @escaping () -> Void) {
+        withAnimation(.detailExpand) {
+            recap = Recap(year: year, onPresented: onPresented, play: play)
+            recomputeSize()
+        }
+    }
+
+    func respondToRecap(_ action: RecapAction) {
+        guard let recap, state != .expanded else { return }
+        withAnimation(.detailCollapse) {
+            self.recap = nil
+            recomputeSize()
+        }
+        if action == .play {
+            // The drop starts at the original silhouette, once the row has folded away.
+            DispatchQueue.main.asyncAfter(deadline: .now() + Animation.detailCollapseDuration) { recap.play() }
+        }
     }
 
     func updateNotch(_ raw: NotchInfo) {
@@ -136,12 +171,12 @@ final class IslandModel: ObservableObject {
         case .compact:
             size = CGSize(
                 width: notch.width + tabWidth * 2,
-                height: notch.height
+                height: notch.height + recapHeight
             )
         case .peek:
             size = CGSize(
                 width: notch.width + tabWidth * 2 + pillSlotWidth * 2,
-                height: notch.height
+                height: notch.height + recapHeight
             )
         case .expanded:
             size = CGSize(

@@ -414,3 +414,6 @@
 "Last reading - refresh failed" = "上次读数 - 刷新失败";
 "Share or customize" = "分享或自定义";
 "Close" = "关闭";
+"%@ Recap is here!" = "%@ 年度回顾来了！";
+"%@ Recap" = "%@ 年度回顾";
+"Open %@ Recap" = "打开 %@ 年度回顾";

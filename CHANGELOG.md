@@ -10,12 +10,13 @@ tag was cut.
 
 ### Added
 
-- A usage card for all of 2026. If you update in January and have 2026 usage on
-  this Mac, a drop from the island fills the screen once. A light picks up
-  speed as it follows your running total through the year.
-  The annual total and daily activity come together on a single card. Close it
-  to return it to the island or choose **Last year** in the card's Period menu
-  to see it again. Each day takes the color of its most-used provider.
+- A usage recap for 2026. When you upgrade to 0.5.0 in 2027, a one-time
+  invitation unfolds below the island. Click **2026 Recap is here!** to play
+  it or **×** to dismiss it. The running total and daily activity come together
+  on a shareable card. Each day takes the color of its most-used provider.
+  Close the card to return it to the island. You can reopen the card from
+  **Period → Last year**. If this Mac has no 2026 records, clicking the
+  invitation opens **Last year** and explains that no usage was recorded.
 
 ### Changed
 

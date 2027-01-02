@@ -1,10 +1,12 @@
 import AppKit
+import Combine
 import SwiftUI
 
 @MainActor
 final class WeeklyCardWindowController: NSWindowController {
     static let shared = WeeklyCardWindowController()
-    private let hosting = NSHostingController(rootView: AnyView(WeeklyCardStudio()))
+    private let hosting = NSHostingController(rootView: AnyView(EmptyView()))
+    private let periodRequests = PassthroughSubject<WeeklyCardPeriod, Never>()
 
     private init() {
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 900, height: 740),
@@ -33,11 +35,12 @@ final class WeeklyCardWindowController: NSWindowController {
             let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""
             WeeklyCardLaunchGate(defaults: .standard).complete(version: version)
         }
-        if window?.isMiniaturized == true {
-            window?.deminiaturize(nil)
-        } else if window?.isVisible != true {
-            // The identity makes a new opening period replace the state left by an earlier one.
-            hosting.rootView = AnyView(WeeklyCardStudio(period: period).id(period))
+        if window?.isMiniaturized == true || isShowing {
+            if window?.isMiniaturized == true { window?.deminiaturize(nil) }
+            // Keep the signature and selections if the invitation was clicked with the studio open.
+            if period == .lastYear { periodRequests.send(period) }
+        } else {
+            hosting.rootView = AnyView(WeeklyCardStudio(period: period, periodRequests: periodRequests).id(period))
             if refresh { CostStore.shared.refresh() }
             if let screen, let size = window?.frame.size {
                 window?.setFrameOrigin(NSPoint(x: screen.visibleFrame.midX - size.width / 2,

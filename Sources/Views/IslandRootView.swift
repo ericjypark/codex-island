@@ -46,40 +46,8 @@ struct IslandRootView: View {
                     Color.clear.frame(height: model.notch.height)
                 }
             }
-            .frame(width: model.size.width)
-            .onPreferenceChange(ExpandedHeightKey.self) { model.updateExpandedHeight($0) }
-            .background {
-                GlowLayer(isExpanded: model.state == .expanded, hovering: hovering)
-            }
-            .background {
-                    // Frosted halo. ultraThinMaterial is a backdrop blur of
-                    // whatever desktop content is behind the window. Lives
-                    // in .background AFTER .frame so it doesn't push the
-                    // ZStack's layout box larger than model.size — earlier
-                    // attempts that put the halo as a sibling inside the
-                    // ZStack with its own oversized .frame ended up
-                    // expanding the parent bounds, throwing the logo
-                    // overlays off and breaking the compact pill alignment
-                    // with the physical notch.
-                    //
-                    // .padding(-9) extends only the rendering by 9pt past
-                    // the silhouette on every side, no layout impact.
-                    // Opacity tied to contentVisible so it fades alongside
-                    // the panel content (220ms after hover-in, immediately
-                    // on hover-out) and the .frame here tracks model.size,
-                    // so the halo grows/shrinks with the spring morph.
-                    //
-                    // Purely decorative, so Reduce Transparency drops it
-                    // entirely — the solid black silhouette is the UI.
-                    if !reduceTransparency {
-                        IslandShape()
-                            .fill(.ultraThinMaterial)
-                            .padding(-9)
-                            .blur(radius: 8)
-                            .opacity(contentVisible ? 0.55 : 0)
-                            .allowsHitTesting(false)
-                    }
-                }
+                .frame(width: model.size.width)
+                .onPreferenceChange(ExpandedHeightKey.self) { model.updateExpandedHeight($0) }
                 .overlay {
                     if model.state != .expanded {
                         IslandIndicators(height: model.notch.height, pillSlotWidth: model.state == .peek ? model.pillSlotWidth : 0)
@@ -189,6 +157,41 @@ struct IslandRootView: View {
                                 }
                             }
                         }
+                    }
+                }
+                .modifier(RecapDisclosure(height: model.recapHeight, model: model))
+                .onGeometryChange(for: CGSize.self, of: { $0.size }) { model.renderedSize.send($0) }
+                .background {
+                    GlowLayer(isExpanded: model.state == .expanded, hovering: hovering)
+                        .allowsHitTesting(false)
+                }
+                .background {
+                    // Frosted halo. ultraThinMaterial is a backdrop blur of
+                    // whatever desktop content is behind the window. Lives
+                    // in .background AFTER .frame so it doesn't push the
+                    // ZStack's layout box larger than model.size — earlier
+                    // attempts that put the halo as a sibling inside the
+                    // ZStack with its own oversized .frame ended up
+                    // expanding the parent bounds, throwing the logo
+                    // overlays off and breaking the compact pill alignment
+                    // with the physical notch.
+                    //
+                    // .padding(-9) extends only the rendering by 9pt past
+                    // the silhouette on every side, no layout impact.
+                    // Opacity tied to contentVisible so it fades alongside
+                    // the panel content (220ms after hover-in, immediately
+                    // on hover-out) and the .frame here tracks model.size,
+                    // so the halo grows/shrinks with the spring morph.
+                    //
+                    // Purely decorative, so Reduce Transparency drops it
+                    // entirely — the solid black silhouette is the UI.
+                    if !reduceTransparency {
+                        IslandShape()
+                            .fill(.ultraThinMaterial)
+                            .padding(-9)
+                            .blur(radius: 8)
+                            .opacity(contentVisible ? 0.55 : 0)
+                            .allowsHitTesting(false)
                     }
                 }
             Spacer(minLength: 0)
@@ -306,6 +309,84 @@ struct IslandRootView: View {
                 : L10n.tr("Hover to peek usage. Click to expand.")
         case .peek:     return L10n.tr("Click to expand.")
         case .expanded: return L10n.tr("Swipe to change pages.")
+        }
+    }
+}
+
+// Interpolate the layout itself so the window can follow the row's visible height.
+private struct RecapDisclosure: AnimatableModifier {
+    var height: CGFloat
+    let model: IslandModel
+
+    var animatableData: CGFloat {
+        get { height }
+        set { height = newValue }
+    }
+
+    func body(content: Content) -> some View {
+        let visibleHeight = model.state == .expanded ? 0 : max(0, height)
+        content
+            .padding(.bottom, visibleHeight)
+            .overlay(alignment: .bottom) {
+                ZStack {
+                    if let recap = model.recap, model.state != .expanded {
+                        RecapInvitation(year: recap.year, respond: model.respondToRecap)
+                            .onAppear(perform: recap.onPresented)
+                            .transition(.opacity)
+                    }
+                }
+                // Keep both buttons still when the pointer leaves the wider peek row.
+                .frame(width: model.notch.width + model.tabWidth * 2, height: visibleHeight, alignment: .bottom)
+                .clipped()
+                .allowsHitTesting(model.recapHeight > 0)
+            }
+    }
+}
+
+private struct RecapInvitation: View {
+    let year: Int
+    let respond: (IslandModel.RecapAction) -> Void
+    @State private var highlight = false
+    @State private var closing = false
+
+    var body: some View {
+        HStack(spacing: 0) {
+            Button { respond(.play) } label: {
+                HStack(spacing: 0) {
+                    Image(systemName: "play.circle.fill")
+                        .font(.system(size: 16, weight: .medium))
+                        .foregroundStyle(LinearGradient(colors: [Color(red: 1, green: 0.66, blue: 0.48), .white,
+                                                                 Color(red: 0.63, green: 0.75, blue: 1)],
+                                                        startPoint: .bottomLeading, endPoint: .topTrailing))
+                        .frame(width: 38)
+                    ViewThatFits(in: .horizontal) {
+                        Text(L10n.tr("%@ Recap is here!", String(year)))
+                        Text(L10n.tr("%@ Recap", String(year)))
+                    }
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(.white.opacity(highlight ? 1 : 0.88))
+                    .lineLimit(1)
+                    .frame(maxWidth: .infinity)
+                }
+                .frame(height: IslandModel.Recap.height)
+                .contentShape(Rectangle())
+            }
+            .accessibilityLabel(L10n.tr("Open %@ Recap", String(year)))
+            .onHover { highlight = $0 }
+            Button { respond(.dismiss) } label: {
+                Image(systemName: "xmark")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(.white.opacity(closing ? 1 : 0.52))
+                    .frame(width: 38, height: IslandModel.Recap.height)
+                    .contentShape(Rectangle())
+            }
+            .accessibilityLabel(L10n.tr("Close"))
+            .onHover { closing = $0 }
+        }
+        .buttonStyle(PressableButtonStyle(scale: 0.97))
+        .overlay(alignment: .top) {
+            Rectangle().fill(.white.opacity(0.10)).frame(height: 0.5).padding(.horizontal, 11)
+                .allowsHitTesting(false)
         }
     }
 }

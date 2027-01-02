@@ -495,7 +495,16 @@ struct WeeklyUsageSnapshotTests {
                "updates throughout January offer last year's card")
         expect(recapYear("2027-02-01 00:00") == nil && recapYear("2027-10-01 12:00") == nil,
                "updates after January open the weekly card")
+        expect(!gate.prepare(version: "0.4.4", existingInstallation: false), "a fresh install skips the invitation")
+        expect(gate.prepare(version: "0.5.0", existingInstallation: true)
+               && recapYear("2027-02-01 00:00") == 2026 && recapYear("2027-12-31 23:59") == 2026,
+               "upgrading to 0.5.0 offers 2026 even after January")
+        expect(recapYear("2028-02-01 00:00") == nil, "the release invitation does not carry into another year")
+        gate.complete(version: "0.5.0")
         gate.completeRecap(year: 2026)
+        expect(!gate.prepare(version: "0.5.0", existingInstallation: true), "a visible invitation consumes the upgrade")
+        expect(gate.prepare(version: "0.5.1", existingInstallation: true)
+               && recapYear("2027-10-01 12:00") == nil, "later upgrades return to the weekly card")
         expect(recapYear("2027-01-15 12:00") == nil, "later January updates do not repeat the same year")
         expect(recapYear("2028-01-01 00:00") == 2027, "the next year gets its own recap")
         for identifier in [Calendar.Identifier.buddhist, .chinese, .japanese, .islamicUmmAlQura] {

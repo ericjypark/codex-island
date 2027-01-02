@@ -63,8 +63,11 @@ for authentication details and data limitations.
   signature, then share the image and caption
   through the macOS share menu. Use **Actual size** for a closer look and the
   **…** menu to save a 1080-pixel-wide PNG or copy the image and caption.
-  After an app update, the card opens once when your weekly usage is ready.
-  The first update in January opens last year's card instead, if you have any usage from it.
+  On your first update in January, a recap invitation unfolds below the island.
+  Click it to play last year's recap, or click **×** to dismiss it. If the Mac has
+  no records for that year, the card opens to **Last year** with an empty state.
+  The 2026 invitation is also available if you upgrade to 0.5.0 later in 2027.
+  Other updates open the weekly card once when weekly usage is available.
   Figures follow your local calendar and include cache usage;
   API value is an estimate, not your subscription bill.
   Missing prices are marked as partial. Everything is rendered on your Mac.
