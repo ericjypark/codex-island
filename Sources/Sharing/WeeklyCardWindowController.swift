@@ -33,7 +33,7 @@ final class WeeklyCardWindowController: NSWindowController {
     func show(period: WeeklyCardPeriod = .lastSevenDays, refresh: Bool = true, on screen: NSScreen? = nil) {
         if !AppEnvironment.isDemo {
             let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""
-            WeeklyCardLaunchGate(defaults: .standard).complete(version: version)
+            WeeklyCardLaunchGate(defaults: .standard).cardOpened(version: version, now: Date(), calendar: .current)
         }
         if window?.isMiniaturized == true || isShowing {
             if window?.isMiniaturized == true { window?.deminiaturize(nil) }

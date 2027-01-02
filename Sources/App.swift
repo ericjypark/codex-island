@@ -88,7 +88,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                         let recap = WeeklyUsageSnapshot.make(
                             buckets: buckets, period: .lastYear, now: now, calendar: calendar,
                             hasPartialRecords: !history.partialProviders.isEmpty)
-                        // The user may have opened the card while history was loading.
                         guard launchGate.isPending(version: version), let island = self?.island,
                               island.window.screen != nil else { return }
                         island.model.offerRecap(year: recapYear, onPresented: {

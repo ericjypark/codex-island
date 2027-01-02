@@ -26,6 +26,12 @@ struct WeeklyCardLaunchGate {
         if isPending(version: version) { defaults.removeObject(forKey: pendingKey) }
     }
 
+    func cardOpened(version: String, now: Date, calendar: Calendar) {
+        // Opening the studio satisfies a weekly prompt. Only the island can present the recap invitation.
+        guard recapYear(now: now, calendar: calendar) == nil else { return }
+        complete(version: version)
+    }
+
     func recapYear(now: Date, calendar: Calendar) -> Int? {
         let today = calendar.gregorian.dateComponents([.year, .month], from: now)
         // Keep the launch invitation for people who install 0.5.0 after January.
