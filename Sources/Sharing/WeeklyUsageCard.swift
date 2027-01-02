@@ -78,7 +78,7 @@ struct WeeklyUsageCard: View {
             heading
                 .padding(.top, spacing.heading)
 
-            VStack(spacing: 8) {
+            VStack(spacing: 22) {
                 if showsFlow {
                     WeeklyValueFlow(snapshot: snapshot, theme: theme, metric: metric)
                         .opacity(reveal.figures)
@@ -338,10 +338,10 @@ struct WeeklyValueFlow: View {
     let snapshot: WeeklyUsageSnapshot
     let theme: WeeklyCardTheme
     let metric: WeeklyCardMetric
-    var sweep = 1.0
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        let chart = WeeklyFlowChart(snapshot: snapshot, theme: theme, metric: metric)
+        return VStack(alignment: .leading, spacing: 10) {
             if !snapshot.showsContributions {
                 HStack {
                     Text(metric == .apiValue ? "Cumulative API value" : "Cumulative tokens")
@@ -351,98 +351,103 @@ struct WeeklyValueFlow: View {
                 .font(.system(size: 11, weight: .medium))
                 .foregroundStyle(theme.secondary)
             }
-            Canvas { context, size in draw(in: &context, size: size) }
-                .recapSlot(.flow)
+            Canvas { context, size in
+                let bounds = WeeklyFlowPlot.bounds(in: CGRect(origin: .zero, size: size), sharesAxis: snapshot.showsContributions)
+                chart.draw(in: context, plot: WeeklyFlowPlot(bounds: bounds))
+            }
+            .recapSlot(.flow)
         }
         .accessibilityHidden(true)
     }
+}
 
-    func draw(in context: inout GraphicsContext, size: CGSize) {
-        // The contribution chart below supplies the month axis and spans the full width.
-        let sharesAxis = snapshot.showsContributions
-        let baseline = max(16, size.height - (sharesAxis ? 1 : 24))
-        let inset: CGFloat = sharesAxis ? 4 : 12
-        let height = max(1, baseline - 12)
-        let width = max(1, size.width - inset * 2)
+struct WeeklyFlowChart {
+    private let snapshot: WeeklyUsageSnapshot
+    private let theme: WeeklyCardTheme
+    private let indices: [Int]
+    private let bands: [(provider: IslandProvider, samples: [Double])]
+    private let hasValue: Bool
+
+    init(snapshot: WeeklyUsageSnapshot, theme: WeeklyCardTheme, metric: WeeklyCardMetric) {
+        self.snapshot = snapshot
+        self.theme = theme
         let total = metric == .apiValue ? snapshot.totalDollars : Double(snapshot.totalTokens)
         let maximum = max(total, 0.000001)
-        let dayCount = max(1, snapshot.days.count)
         let indices = snapshot.chartPointIndices
-        func points(_ values: [Double]) -> [CGPoint] {
-            indices.map { index in
-                CGPoint(x: inset + width * CGFloat(index) / CGFloat(dayCount),
-                        y: baseline - height * CGFloat(values[index] / maximum))
-            }
-        }
-        var drawing = context
-        if sweep < 1 {
-            drawing.clip(to: Path(CGRect(x: 0, y: 0, width: inset + width * sweep, height: size.height)))
-        }
-        var boundary = Array(repeating: 0.0, count: dayCount + 1)
-        for item in snapshot.rankedProviders(for: metric) {
+        self.indices = indices
+        hasValue = total > 0
+        var boundary = Array(repeating: 0.0, count: indices.count)
+        bands = snapshot.rankedProviders(for: metric).map { item in
             let values = snapshot.cumulativeValues(for: item.provider, metric: metric)
-            let upper = zip(boundary, values).map(+)
-            let lowerPoints = points(boundary)
-            let upperPoints = points(upper)
-            var band = curve(upperPoints)
-            if let last = lowerPoints.last { band.addLine(to: last) }
-            appendCurve(Array(lowerPoints.reversed()), to: &band)
-            band.closeSubpath()
-            let color = theme.color(for: item.provider)
-            drawing.fill(band, with: .linearGradient(
-                theme.areaGradient(for: item.provider),
-                startPoint: .zero, endPoint: CGPoint(x: 0, y: baseline)))
-            drawing.stroke(curve(upperPoints), with: .color(color), lineWidth: 1.2)
-            boundary = upper
+            for (i, day) in indices.enumerated() { boundary[i] += values[day] }
+            return (item.provider, boundary.map { $0 / maximum })
+        }
+    }
+
+    func draw(in context: GraphicsContext, plot: WeeklyFlowPlot, scale: CGFloat = 1) {
+        let bounds = plot.bounds
+        let dayCount = Double(max(1, snapshot.days.count))
+        let labels = snapshot.showsContributions ? [] : snapshot.chartLabelDayIndices
+        let baseline = bounds.maxY
+        var drawing = context
+        drawing.opacity *= plot.detail
+        var lower: [WeeklyFlowPlot.Vertex] = []
+        let visible = plot.detail > 0 ? bands[...] : bands.suffix(1)
+        for (provider, samples) in visible {
+            let upper = zip(indices, samples).map { plot.vertex(at: Double($0) / dayCount, value: $1) }
+            if plot.detail > 0 {
+                var band = curve(upper)
+                if let last = lower.last {
+                    band.addLine(to: last.point)
+                    appendCurve(Array(lower.reversed()), to: &band)
+                } else {
+                    band.addLine(to: CGPoint(x: bounds.maxX, y: baseline))
+                    band.addLine(to: CGPoint(x: bounds.minX, y: baseline))
+                }
+                band.closeSubpath()
+                drawing.fill(band, with: .linearGradient(theme.areaGradient(for: provider),
+                    startPoint: CGPoint(x: 0, y: bounds.minY - 12 * scale), endPoint: CGPoint(x: 0, y: baseline)))
+                drawing.stroke(curve(upper), with: .color(theme.color(for: provider)), lineWidth: 1.2 * scale)
+            }
+            lower = upper
         }
 
-        let ridge = points(boundary)
-        if total > 0 {
-            drawing.stroke(curve(ridge), with: .color(theme.foreground.opacity(0.85)), lineWidth: 1.5)
-            let markerIndices = sharesAxis ? [] : Set(snapshot.chartLabelDayIndices.map { $0 + 1 })
-            for (index, point) in zip(indices, ridge) where markerIndices.contains(index) {
-                context.fill(Path(ellipseIn: CGRect(x: point.x - 2, y: point.y - 2, width: 4, height: 4)),
-                             with: .color(theme.foreground))
+        if hasValue, let end = lower.last?.point {
+            let foreground = theme.foreground
+            context.stroke(curve(lower), with: .color(foreground.opacity(0.85)), lineWidth: 1.5 * scale)
+            for (index, vertex) in zip(indices, lower) where labels.contains(index - 1) {
+                context.fill(Path(ellipseIn: CGRect(x: vertex.point.x - 2, y: vertex.point.y - 2, width: 4, height: 4)),
+                             with: .color(foreground))
             }
-            if let end = tip(of: ridge, at: inset + width * sweep) {
-                context.fill(Path(ellipseIn: CGRect(x: end.x - 4, y: min(end.y, size.height - 4) - 4, width: 8, height: 8)),
-                             with: .color(theme.foreground))
-            }
+            let r = 4 * scale
+            let centerY = min(end.y, baseline + (snapshot.showsContributions ? 1 : 24) * scale - r)
+            context.fill(Path(ellipseIn: CGRect(x: end.x - r, y: centerY - r, width: r * 2, height: r * 2)),
+                         with: .color(foreground))
         }
         var axis = Path()
-        axis.move(to: CGPoint(x: inset, y: baseline))
-        axis.addLine(to: CGPoint(x: size.width - inset, y: baseline))
-        context.stroke(axis, with: .color(theme.rule), lineWidth: 0.5)
-        for index in sharesAxis ? [] : snapshot.chartLabelDayIndices {
+        axis.move(to: CGPoint(x: bounds.minX, y: baseline))
+        axis.addLine(to: CGPoint(x: bounds.maxX, y: baseline))
+        drawing.stroke(axis, with: .color(theme.rule), lineWidth: 0.5 * scale)
+        for index in labels {
             let label = Text(snapshot.chartLabel(for: snapshot.days[index]))
                 .font(.system(size: 10, weight: .medium, design: .monospaced))
                 .foregroundColor(theme.secondary)
-            context.draw(label, at: CGPoint(x: inset + width * CGFloat(index + 1) / CGFloat(dayCount), y: baseline + 16),
-                         anchor: index == dayCount - 1 ? .trailing : .center)
+            let x = bounds.minX + bounds.width * CGFloat(index + 1) / dayCount
+            context.draw(label, at: CGPoint(x: x, y: baseline + 16),
+                         anchor: index == snapshot.days.count - 1 ? .trailing : .center)
         }
     }
 
-    private func tip(of ridge: [CGPoint], at x: CGFloat) -> CGPoint? {
-        guard sweep < 1, let next = ridge.firstIndex(where: { $0.x >= x }) else { return ridge.last }
-        guard next > 0 else { return ridge.first }
-        let (start, end) = (ridge[next - 1], ridge[next])
-        let position = (x - start.x) / (end.x - start.x)
-        return CGPoint(x: x, y: start.y + (end.y - start.y) * position * position * (3 - 2 * position))
-    }
-
-    private func curve(_ points: [CGPoint]) -> Path {
+    private func curve(_ points: [WeeklyFlowPlot.Vertex]) -> Path {
         var path = Path()
-        if let start = points.first { path.move(to: start) }
+        if let start = points.first { path.move(to: start.point) }
         appendCurve(points, to: &path)
         return path
     }
 
-    private func appendCurve(_ points: [CGPoint], to path: inout Path) {
+    private func appendCurve(_ points: [WeeklyFlowPlot.Vertex], to path: inout Path) {
         for (start, end) in zip(points, points.dropFirst()) {
-            // Shared interpolation keeps cumulative bands ordered, with no overshoot.
-            let middle = (start.x + end.x) / 2
-            path.addCurve(to: end, control1: CGPoint(x: middle, y: start.y),
-                          control2: CGPoint(x: middle, y: end.y))
+            path.addCurve(to: end.point, control1: start.control(toward: end), control2: end.control(toward: start))
         }
     }
 }
@@ -452,8 +457,12 @@ struct WeeklyContributionChart: View {
     let theme: WeeklyCardTheme
     var sweep = 1.0
     var reveal = WeeklyCardReveal.done
-    private let rail: CGFloat = 17
-    private let gap: CGFloat = 1.8
+    private static let rail: CGFloat = 17
+    private static let gap: CGFloat = 1.8
+
+    static func pitch(in size: CGSize, columns: Int) -> CGFloat {
+        min((size.width + gap) / CGFloat(columns), (size.height - rail + gap) / 7)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 7) {
@@ -479,15 +488,15 @@ struct WeeklyContributionChart: View {
         .accessibilityHidden(true)
     }
 
-    func draw(in context: inout GraphicsContext, size: CGSize) {
+    func draw(in context: inout GraphicsContext, size: CGSize, showsMonths: Bool = true) {
         // Unpriced days would vanish if this followed API value, so it always shows tokens.
         let scale = UsageIntensityScale(values: snapshot.days.map(\.total))
         let columns = snapshot.contributionCell(at: snapshot.days.count - 1).column + 1
-        let pitch = min((size.width + gap) / CGFloat(columns), (size.height - rail + gap) / 7)
+        let pitch = Self.pitch(in: size, columns: columns)
         for (index, day) in snapshot.days.enumerated() {
             let cell = snapshot.contributionCell(at: index)
-            let origin = CGPoint(x: CGFloat(cell.column) * pitch, y: rail + CGFloat(cell.row) * pitch)
-            let tile = Path(roundedRect: CGRect(origin: origin, size: CGSize(width: pitch - gap, height: pitch - gap)),
+            let origin = CGPoint(x: CGFloat(cell.column) * pitch, y: Self.rail + CGFloat(cell.row) * pitch)
+            let tile = Path(roundedRect: CGRect(origin: origin, size: CGSize(width: pitch - Self.gap, height: pitch - Self.gap)),
                             cornerRadius: 1.5)
             let empty = theme.foreground.opacity(0.07)
             let fill = day.leadingProvider.map { theme.shade(for: $0, strength: max(0.24, scale.opacity(for: day.total))) }
@@ -495,7 +504,7 @@ struct WeeklyContributionChart: View {
             let lit = min(max((sweep * Double(columns + 3) - Double(cell.column)) / 3, 0), 1)
             if lit < 1 { context.fill(tile, with: .color(empty.opacity(1 - lit))) }
             context.fill(tile, with: .color(fill.opacity(lit)))
-            if snapshot.calendar.component(.day, from: day.date) == 1 {
+            if showsMonths && snapshot.calendar.component(.day, from: day.date) == 1 {
                 let label = Text(snapshot.dateText(day.date, format: "MMM").uppercased())
                     .font(.system(size: 10, weight: .medium, design: .monospaced))
                     .foregroundColor(theme.secondary)

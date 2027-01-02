@@ -94,11 +94,15 @@ struct YearRecapRidge {
     }
 
     func height(at month: Double, overview: Double = 1) -> Double {
+        sample(at: month, overview: overview).height
+    }
+
+    func sample(at month: Double, overview: Double = 1) -> (height: Double, slope: Double) {
         let count = min(cover.count, climb.count)
         let x = min(max(0, month + 1), Double(count))
         let index = min(Int(x), count - 1)
         let s = segment(index, at: overview), t = Float(x - Double(index))
-        return Double(((s.w * t + s.z) * t + s.y) * t + s.x)
+        return (Double(((s.w * t + s.z) * t + s.y) * t + s.x), Double((3 * s.w * t + 2 * s.z) * t + s.y))
     }
 }
 
@@ -113,8 +117,10 @@ struct YearRecapLandscape {
         let center = screen.width * 0.5
         let focus = YearRecapMotion.mix(center, screen.width * 0.07 + CGFloat(peak) * wide, overview)
         let pitch = wide * pow(4.4, 1 - overview)
-        step = YearRecapMotion.mix(pitch, landing.width / 11, gather)
-        left = YearRecapMotion.mix(focus - pitch * CGFloat(peak), landing.minX, gather)
+        // January marks the end of the first month. The card starts one step earlier, at zero.
+        let monthWidth = landing.width / 12
+        step = YearRecapMotion.mix(pitch, monthWidth, gather)
+        left = YearRecapMotion.mix(focus - pitch * CGFloat(peak), landing.minX + monthWidth, gather)
         let baseline = screen.height * 0.74
         var rise = screen.height * 0.38
         if let tokenDetail {
@@ -130,7 +136,50 @@ struct YearRecapLandscape {
 
     func x(_ month: Double) -> CGFloat { left + step * month }
 
+    var bounds: CGRect { CGRect(x: x(-1), y: ground - height, width: step * 12, height: height) }
+
     func point(_ month: Double, on ridge: YearRecapRidge) -> CGPoint {
         CGPoint(x: x(month), y: ground - height * ridge.height(at: month, overview: overview))
+    }
+}
+
+/// The card draws each band through the same sample dates. Start their upper
+/// edges on the monthly horizon, then separate them without crossing.
+struct WeeklyFlowPlot {
+    struct Vertex {
+        let point: CGPoint
+        let tangent: CGVector
+
+        func control(toward other: Self) -> CGPoint {
+            let dx = other.point.x - point.x
+            let y = point.y + tangent.dy * dx
+            let low = min(point.y, other.point.y), high = max(point.y, other.point.y)
+            return CGPoint(x: point.x + tangent.dx * dx, y: min(high, max(low, y)))
+        }
+    }
+
+    let bounds: CGRect
+    var ridge: YearRecapRidge?
+    var detail = 1.0
+
+    static func bounds(in slot: CGRect, scale: CGFloat = 1, sharesAxis: Bool = true) -> CGRect {
+        let inset = (sharesAxis ? 4 : 12) * scale
+        let baseline = max(16 * scale, slot.height - (sharesAxis ? 1 : 24) * scale)
+        return CGRect(x: slot.minX + inset, y: slot.minY + 12 * scale,
+                      width: max(scale, slot.width - inset * 2), height: baseline - 12 * scale)
+    }
+
+    func vertex(at progress: Double, value: Double) -> Vertex {
+        let x = bounds.minX + bounds.width * progress
+        let y = bounds.maxY - bounds.height * value
+        guard let ridge, detail < 1, bounds.width > 0 else {
+            return Vertex(point: CGPoint(x: x, y: y), tangent: CGVector(dx: 0.5, dy: 0))
+        }
+        let sample = ridge.sample(at: progress * 12 - 1)
+        let start = bounds.maxY - bounds.height * sample.height
+        // The landscape uses linear x(t). The card's Bézier handles meet halfway.
+        let slope = -sample.slope * 12 * bounds.height / bounds.width
+        return Vertex(point: CGPoint(x: x, y: YearRecapMotion.mix(start, y, detail)),
+                      tangent: CGVector(dx: YearRecapMotion.mix(1 / 3, 0.5, detail), dy: slope / 3 * (1 - detail)))
     }
 }

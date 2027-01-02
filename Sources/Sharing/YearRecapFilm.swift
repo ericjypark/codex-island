@@ -19,6 +19,7 @@ extension View {
 struct YearRecapYear {
     struct Month {
         let name, tick: String
+        let column: Int
         let tokenHeadline: [Text]
         let tokenRange: ClosedRange<Int>
         let active: Bool
@@ -29,6 +30,8 @@ struct YearRecapYear {
     let months: [Month]
     let counter: YearRecapCounter?
     let tokenLabel: Text
+    let flow: WeeklyFlowChart
+    let columns: Int
     let timeline: YearRecapTimeline
     let ridge: YearRecapRidge
     let fallback: Gradient
@@ -43,8 +46,11 @@ struct YearRecapYear {
         label = snapshot.dateText(snapshot.interval.start, format: "yyyy")
         counter = card.metric == .apiValue ? YearRecapCounter(card: card, totals: totals, timeline: timeline) : nil
         tokenLabel = Text(snapshot.tokenLabel).font(WeeklyUsageCard.detailFont())
-        months = totals.map { month in
+        flow = WeeklyFlowChart(snapshot: snapshot, theme: card.theme, metric: card.metric)
+        columns = snapshot.contributionCell(at: snapshot.days.count - 1).column + 1
+        months = zip(totals, snapshot.months).map { month, range in
             Month(name: snapshot.dateText(month.start, format: "MMMM"), tick: snapshot.dateText(month.start, format: "MMM"),
+                  column: snapshot.contributionCell(at: range.lowerBound).column,
                   tokenHeadline: card.metric == .tokens ? card.tokenHeadline(month.toDate.tokens, theme: .midnight) : [],
                   tokenRange: month.tokenRange,
                   active: month.usage.activeDays > 0, daysToDate: month.toDate.activeDays)
@@ -98,15 +104,16 @@ struct YearRecapFilm: View {
     private var film: YearRecapFilmPose { pose.film }
     private static let endless = CGSize(width: 10_000, height: 10_000)
     private var landscapeOpacity: Double {
-        YearRecapMotion.ease(film.time, 0.08, 0.43) * (1 - YearRecapMotion.ease(film.gather, 0.18, 0.99))
+        YearRecapMotion.ease(film.time, 0.08, 0.43) * (1 - YearRecapMotion.ease(film.gather, 0.18, 0.86))
     }
 
     var body: some View {
         GeometryReader { geometry in
             let size = geometry.size
             let layout = YearRecapFilmLayout(screen: size, showsTokenDetail: year.counter != nil)
+            let landing = WeeklyFlowPlot.bounds(in: slots[.flow] ?? .zero, scale: cardScale)
             let plot = YearRecapLandscape(screen: size, peak: year.timeline.cover, overview: film.overview,
-                                          landing: slots[.flow] ?? .zero, gather: film.gather,
+                                          landing: landing, gather: film.gather,
                                           tokenDetail: year.counter == nil ? nil : (layout.tokens, year.ridge))
             let shape = YearRecapSurface(frame: pose.card, radius: pose.radius)
             ZStack {
@@ -122,8 +129,8 @@ struct YearRecapFilm: View {
                     if film.title > 0 { drawCover(in: context, layout, plot, size) }
                     let number = year.counter?.annualFrame(in: context, bounds: layout.number) ?? layout.number
                     guard film.axis > 0 else { return }
+                    drawChart(in: context, layout, plot)
                     if film.gather < 1 {
-                        drawAxis(in: context, layout, plot)
                         drawMonth(in: context, layout, number)
                         if year.counter != nil, film.summary < 1 { drawTokens(in: context, layout) }
                     }
@@ -184,34 +191,68 @@ struct YearRecapFilm: View {
         cover.draw(digits, at: .zero)
     }
 
-    private func drawAxis(in context: GraphicsContext, _ layout: YearRecapFilmLayout, _ plot: YearRecapLandscape) {
-        let unit = min(plot.step / 110, layout.axis / 760)
-        let opacity = film.axis * (1 - YearRecapMotion.ease(film.gather, 0, 0.35))
-        guard opacity > 0 else { return }
-        let y = layout.axis
-        let light = plot.point(film.month, on: year.ridge)
-        var guide = Path()
-        guide.move(to: light)
-        guide.addLine(to: CGPoint(x: light.x, y: y - 27 * unit))
-        context.stroke(guide, with: .color(.white.opacity(0.52 * opacity * (1 - film.summary))),
-                       style: StrokeStyle(lineWidth: 1, dash: [1.5, 4]))
+    private func drawChart(in context: GraphicsContext, _ layout: YearRecapFilmLayout, _ plot: YearRecapLandscape) {
+        guard let days = slots[.days], cardScale > 0 else { return }
+        if film.gather > 0 {
+            // Pick up the lit edge while it still matches the landscape. As the glow
+            // recedes, the same line gains day-level detail and splits into bands.
+            var chart = context
+            chart.opacity = card.theme == .paper ? YearRecapMotion.ease(film.gather, 0.30, 0.53)
+                                                 : YearRecapMotion.ease(film.gather, 0.04, 0.46)
+            let detail = YearRecapMotion.ease(film.gather, 0.55, 0.99)
+            let flow = WeeklyFlowPlot(bounds: plot.bounds, ridge: year.ridge, detail: detail)
+            year.flow.draw(in: chart, plot: flow, scale: cardScale)
+        }
+
+        let unit = min(layout.heading.width / (11 * 110), layout.axis / 760)
+        let dots = film.axis * (1 - YearRecapMotion.ease(film.gather, 0.12, 0.55))
+        let grid = CGSize(width: days.width / cardScale, height: days.height / cardScale)
+        let pitch = WeeklyContributionChart.pitch(in: grid, columns: year.columns) * cardScale
+        let y = YearRecapMotion.mix(layout.axis, days.minY, film.gather)
+        let fontSize = YearRecapMotion.mix(18 * unit, 10 * cardScale, film.gather)
+        let anchor = UnitPoint(x: 0.5 * (1 - film.gather), y: 0.5 * (1 - film.gather))
+        if film.summary < 1 {
+            let light = plot.point(film.month, on: year.ridge)
+            var guide = Path()
+            guide.move(to: light)
+            guide.addLine(to: CGPoint(x: light.x, y: y - 27 * unit))
+            context.stroke(guide, with: .color(.white.opacity(0.52 * film.axis * (1 - film.summary))),
+                           style: StrokeStyle(lineWidth: 1, dash: [1.5, 4]))
+        }
         for (index, month) in year.months.enumerated() {
             let stop = Double(index)
-            let point = plot.point(stop, on: year.ridge)
             let focus = month.active ? 1 - YearRecapMotion.ease(abs(film.month - stop), 0, 0.8) : 0
             let passed = max(film.summary, YearRecapMotion.ease(film.month - stop, -0.5, 0))
-            var tick = context
-            tick.opacity = opacity
+            let x = YearRecapMotion.mix(layout.heading.minX + stop * layout.heading.width / 11,
+                                        days.minX + CGFloat(month.column) * pitch, film.gather)
+            let label = Text(month.tick.uppercased()).font(.system(size: fontSize, weight: .medium, design: .monospaced))
+                .tracking(1.4 * unit * (1 - film.gather))
             let color = Color.white.opacity(0.44 + 0.23 * passed + 0.33 * focus)
-            let label = Text(month.tick.uppercased()).font(.system(size: 18 * unit, weight: .medium, design: .monospaced))
-                .tracking(1.4 * unit).foregroundColor(color)
-            tick.draw(label, at: CGPoint(x: point.x, y: y))
-            if month.active {
+            var tick = context
+            if landscapeOpacity > 0 {
+                tick.opacity = film.axis * landscapeOpacity
+                tick.draw(label.foregroundColor(color), at: CGPoint(x: x, y: y), anchor: anchor)
+            }
+            if landscapeOpacity < 1 {
+                tick.opacity = 1 - landscapeOpacity
+                tick.draw(label.foregroundColor(card.theme.secondary), at: CGPoint(x: x, y: y), anchor: anchor)
+            }
+            if month.active && dots > 0 {
+                let point = plot.point(stop, on: year.ridge)
                 let r = (2.8 + 3.6 * focus) * unit
                 let dot = CGRect(x: point.x - r, y: point.y - r, width: 2 * r, height: 2 * r)
-                tick.fill(Path(ellipseIn: dot), with: .color(.white.opacity(0.23 + passed * 0.77)))
+                context.fill(Path(ellipseIn: dot), with: .color(.white.opacity(dots * (0.23 + passed * 0.77))))
             }
         }
+
+        guard film.settle > 0.08, grid.width > 0 else { return }
+        var cells = context
+        cells.opacity = YearRecapMotion.ease(film.settle, 0.08, 0.45)
+        let scale = YearRecapMotion.mix(layout.heading.width, days.width, film.gather) / grid.width
+        cells.translateBy(x: YearRecapMotion.mix(layout.heading.minX, days.minX, film.gather), y: y)
+        cells.scaleBy(x: scale, y: scale)
+        WeeklyContributionChart(snapshot: card.snapshot, theme: card.theme, sweep: film.settle)
+            .draw(in: &cells, size: grid, showsMonths: false)
     }
 
     private func drawMonth(in context: GraphicsContext, _ layout: YearRecapFilmLayout, _ number: CGRect) {
@@ -254,8 +295,7 @@ struct YearRecapFilm: View {
     }
 
     private func drawSummary(in context: GraphicsContext, _ layout: YearRecapFilmLayout, _ number: CGRect) {
-        guard let title = slots[.title], let headline = slots[.headline], let flow = slots[.flow], let days = slots[.days],
-              film.summary > 0 else { return }
+        guard let title = slots[.title], let headline = slots[.headline], film.summary > 0 else { return }
         func summary(_ theme: WeeklyCardTheme, opacity: Double) {
             guard opacity > 0 else { return }
             // The last running total is already the annual total. Only the title changes.
@@ -272,21 +312,6 @@ struct YearRecapFilm: View {
         }
         if card.theme == .paper { summary(.midnight, opacity: landscapeOpacity) }
         summary(card.theme, opacity: card.theme == .paper ? 1 - landscapeOpacity : 1)
-
-        guard film.settle > 0 else { return }
-        func chart(_ slot: CGRect, draw: (inout GraphicsContext, CGSize) -> Void) {
-            var plot = context
-            plot.opacity = YearRecapMotion.ease(film.settle, 0, 0.45)
-            plot.translateBy(x: slot.minX, y: slot.minY)
-            plot.scaleBy(x: cardScale, y: cardScale)
-            draw(&plot, CGSize(width: slot.width / cardScale, height: slot.height / cardScale))
-        }
-        chart(flow) {
-            WeeklyValueFlow(snapshot: card.snapshot, theme: card.theme, metric: card.metric, sweep: film.settle).draw(in: &$0, size: $1)
-        }
-        chart(days) {
-            WeeklyContributionChart(snapshot: card.snapshot, theme: card.theme, sweep: film.settle).draw(in: &$0, size: $1)
-        }
     }
 
     private func paint(_ parts: [Text], in context: GraphicsContext, frame: CGRect, slot: CGRect? = nil) {

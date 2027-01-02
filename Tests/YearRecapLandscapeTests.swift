@@ -71,10 +71,38 @@ struct YearRecapLandscapeTests {
             expect(point.y > labels.number.maxY && point.y < labels.axis, "values stay between the type and month labels")
             expect(point.x >= plot.step / 2 && point.x <= screen.width - plot.step / 2, "each month fits on screen")
         }
-        let slot = CGRect(x: 540, y: 330, width: 460, height: 120)
-        let end = YearRecapLandscape(screen: screen, peak: peak, overview: 1, landing: slot, gather: 1)
-        expect(end.x(0) == slot.minX && end.x(11) == slot.maxX && end.ground == slot.maxY && end.height == slot.height,
-               "the landscape folds into the card's chart bounds")
+        let scale: CGFloat = screen.height < 800 ? 0.8 : 1
+        let slot = CGRect(x: 540, y: 330, width: 468 * scale, height: 133 * scale)
+        let landing = WeeklyFlowPlot.bounds(in: slot, scale: scale)
+        let end = YearRecapLandscape(screen: screen, peak: peak, overview: 1, landing: landing, gather: 1)
+        expect(end.bounds == landing && abs(end.x(-1) - (slot.minX + 4 * scale)) < 0.001
+               && abs(end.x(11) - (slot.maxX - 4 * scale)) < 0.001
+               && abs(end.ground - (slot.maxY - scale)) < 0.001 && abs(end.height - 120 * scale) < 0.001,
+               "the curve lands inside the card's plot from the start of January to the end of December")
+
+        let lifted = WeeklyFlowPlot(bounds: plot.bounds, ridge: ridge, detail: 0)
+        for month in stride(from: -1.0, through: 11, by: 0.25) {
+            let point = plot.point(month, on: ridge)
+            let edge = lifted.vertex(at: (month + 1) / 12, value: 0).point
+            expect(abs(point.x - edge.x) < 0.001 && abs(point.y - edge.y) < 0.001,
+                   "the incoming card line starts exactly on the glowing edge")
+        }
+        let card = WeeklyFlowPlot(bounds: landing)
+        let settled = WeeklyFlowPlot(bounds: end.bounds, ridge: ridge, detail: 1)
+        for x in [0.0, 0.3, 0.75, 1.0] {
+            let a = card.vertex(at: x, value: x * x)
+            let b = settled.vertex(at: x, value: x * x)
+            expect(a.point == b.point && a.tangent == b.tangent,
+                   "the last frame and the exported card use the same points and handles")
+        }
+        for detail in stride(from: 0.0, through: 1.0, by: 0.05) {
+            let curve = WeeklyFlowPlot(bounds: landing, ridge: ridge, detail: detail)
+            let split = curve.vertex(at: 0.4, value: 0.2)
+            let low = curve.vertex(at: 0.5, value: 0.2), high = curve.vertex(at: 0.5, value: 0.9)
+            expect(split.control(toward: low).y >= split.control(toward: high).y
+                   && low.control(toward: split).y >= high.control(toward: split).y,
+                   "provider bands stay ordered as they split from the same curve")
+        }
     }
 
     static func checkTints() {
