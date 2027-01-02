@@ -251,8 +251,14 @@ struct YearRecapFilm: View {
         cells.opacity = film.axis
         cells.translateBy(x: frame.minX, y: frame.minY)
         cells.scaleBy(x: frame.width / grid.width, y: frame.height / grid.height)
-        let sweep = YearRecapSweep(light: light, frame: frame, grid: grid, summary: film.summary)
-        year.grid.draw(in: cells, size: grid, landscape: landscapeOpacity, light: sweep.brightness)
+        var trail: CGFloat?
+        if film.summary == 0 {
+            // Use the guide's earlier position so the lift stays brief as the graph accelerates.
+            let earlier = year.timeline.film(at: film.time + YearRecapMotion.flood - YearRecapSweep.liftDuration)
+            trail = plot.light(earlier, on: year.ridge, timeline: year.timeline, activeSpan: year.grid.activeSpan).x
+        }
+        let sweep = YearRecapSweep(light: light, frame: frame, grid: grid, summary: film.summary, trail: trail)
+        year.grid.draw(in: cells, size: grid, landscape: landscapeOpacity, sweep: sweep)
     }
 
     private func drawMonth(in context: GraphicsContext, _ layout: YearRecapFilmLayout, _ number: CGRect) {

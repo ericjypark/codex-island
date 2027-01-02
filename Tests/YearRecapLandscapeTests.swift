@@ -51,6 +51,7 @@ struct YearRecapLandscapeTests {
             }
         }
         checkSweep()
+        checkLift()
         checkTints()
         checkShader()
         print("Year recap landscape tests passed (\(assertions) assertions).")
@@ -143,19 +144,44 @@ struct YearRecapLandscapeTests {
                 let frames = (Array(times) + [year.arrival]).map { time in
                     let film = year.film(at: time)
                     let light = plot.light(film, on: ridge, timeline: year, activeSpan: span)
-                    return YearRecapSweep(light: light, frame: frame, grid: grid, summary: film.summary)
+                    let earlier = year.film(at: time - YearRecapSweep.liftDuration)
+                    let trail = plot.light(earlier, on: ridge, timeline: year, activeSpan: span)
+                    return YearRecapSweep(light: light, frame: frame, grid: grid, summary: film.summary, trail: trail.x)
                 }
                 for column in weeks {
                     let tile = rect(column)
                     let lights = frames.map { $0.brightness(tile) }
                     expect(lights.first == 0 && lights.last == 1 && zip(lights, lights.dropFirst()).allSatisfy { $0 <= $1 },
                            "the light sweeps through every column exactly once, including across gaps")
+                    expect(frames.allSatisfy { $0.brightness(tile) > 0 || $0.liftedFrame(tile, row: 0) == nil },
+                           "no tile moves ahead of the guide")
                 }
             }
         }
         let folded = YearRecapSweep(light: .zero, frame: frame, grid: grid, summary: 1)
         expect(folded.brightness(CGRect(x: 461, y: 10, width: 7, height: 7)) == 1,
                "the fold never clears the last lit week")
+    }
+
+    static func checkLift() {
+        let frame = CGRect(x: 80, y: 40, width: 600, height: 100)
+        let grid = CGSize(width: 300, height: 50)
+        let tile = CGRect(x: 100, y: 0, width: 8, height: 8)
+        func sweep(_ x: CGFloat, trail: CGFloat, summary: Double = 0) -> YearRecapSweep {
+            let light = CGPoint(x: frame.minX + x * 2, y: 0)
+            return YearRecapSweep(light: light, frame: frame, grid: grid, summary: summary,
+                                  trail: frame.minX + trail * 2)
+        }
+        let entering = sweep(tile.midX, trail: 80)
+        let first = entering.liftedFrame(tile, row: 0), last = entering.liftedFrame(tile, row: 6)
+        expect((first?.height ?? 0) > (last?.height ?? 0) && entering.brightness(tile) == 0.5,
+               "the top row opens first while the guide still controls the whole week's color")
+        let peak = sweep(110, trail: 90).liftedFrame(tile, row: 5)
+        expect((peak?.midY ?? tile.midY) < tile.midY && peak?.size == tile.size && peak?.midX == tile.midX,
+               "the tile lifts in its own column without growing past its final size")
+        expect(sweep(120, trail: 105).liftedFrame(tile, row: 6) == nil
+               && sweep(110, trail: 90, summary: 1).liftedFrame(tile, row: 0) == nil,
+               "the lift settles and cannot restart during the fold")
     }
 
     static func checkTints() {

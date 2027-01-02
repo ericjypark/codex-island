@@ -539,7 +539,7 @@ struct WeeklyContributionGrid {
         min((size.width + gap) / CGFloat(columns), (size.height + gap) / 7)
     }
 
-    func draw(in context: GraphicsContext, size: CGSize, landscape: Double = 0, light: (CGRect) -> Double = { _ in 1 }) {
+    func draw(in context: GraphicsContext, size: CGSize, landscape: Double = 0, sweep: YearRecapSweep? = nil) {
         let pitch = pitch(in: size)
         let tileSize = CGSize(width: pitch - gap, height: pitch - gap)
         let quiet = Color.white.opacity(0.065)
@@ -551,9 +551,13 @@ struct WeeklyContributionGrid {
             let rect = CGRect(origin: origin, size: tileSize)
             let tile = Path(roundedRect: rect, cornerRadius: 1.5)
             if landscape > 0 {
-                let lit = cell.sky == nil ? 0 : light(rect)
+                let lit = cell.sky == nil ? 0 : (sweep?.brightness(rect) ?? 1)
                 if lit < 1 { sky.fill(tile, with: .color(quiet.opacity(1 - lit))) }
-                if let color = cell.sky, lit > 0 { sky.fill(tile, with: .color(color.opacity(lit))) }
+                if let color = cell.sky, lit > 0 {
+                    let lifted = sweep?.liftedFrame(rect, row: cell.row)
+                    let face = lifted.map { Path(roundedRect: $0, cornerRadius: 1.5) } ?? tile
+                    sky.fill(face, with: .color(color.opacity(lit)))
+                }
             }
             if landscape < 1 { card.fill(tile, with: .color(cell.card)) }
         }

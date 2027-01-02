@@ -161,17 +161,34 @@ struct YearRecapLandscape {
 /// The guide and the glow live in screen space. Project the same point into
 /// the grid so even a week spanning two months lights as one column.
 struct YearRecapSweep {
+    static let liftDuration = 0.20
     private let x: CGFloat
+    private let trail: CGFloat?
     private let summary: Double
 
-    init(light: CGPoint, frame: CGRect, grid: CGSize, summary: Double) {
+    init(light: CGPoint, frame: CGRect, grid: CGSize, summary: Double, trail: CGFloat? = nil) {
         x = (light.x - frame.minX) * grid.width / frame.width
+        self.trail = trail.map { ($0 - frame.minX) * grid.width / frame.width }
         self.summary = summary
     }
 
     func brightness(_ tile: CGRect) -> Double {
         // The calendar and the curve have different insets on the folded card.
         max(summary, YearRecapMotion.ease(x, tile.minX, tile.maxX))
+    }
+
+    /// Stagger the lift down the seven rows without delaying the color under the guide.
+    func liftedFrame(_ tile: CGRect, row: Int) -> CGRect? {
+        guard let trail, summary == 0, x > tile.minX, x < tile.maxX || trail < tile.midX else { return nil }
+        let delay = Double(row) * 0.04
+        let entry = (x - tile.minX) / tile.width
+        let grow = YearRecapMotion.ease(entry, delay, 0.76 + delay)
+        let phase = (x - tile.midX) / max(tile.width * 0.5, x - trail)
+        let lift = grow * YearRecapMotion.ease(phase, -0.15, 0.08 + delay)
+            * (1 - YearRecapMotion.ease(phase, 0.08 + delay, 0.76 + delay))
+        let inset = tile.height * (1 - grow)
+        return tile.insetBy(dx: 0.15 * inset, dy: 0.29 * inset)
+            .offsetBy(dx: 0, dy: 0.24 * inset - 0.12 * tile.height * lift)
     }
 }
 
