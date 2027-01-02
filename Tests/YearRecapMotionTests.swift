@@ -47,7 +47,7 @@ struct YearRecapMotionTests {
         expect(finished.hidesIsland && finished.mass == 0, "\(name): the recap keeps the island hidden until dismissal")
         expect(finished.card == layout.card && finished.content == layout.card && finished.radius == 20
                && finished.cover == 0 && finished.logo == 0, "\(name): the card settles in its place")
-        expect([finished.film.gather, finished.film.axis, finished.film.overview, finished.film.summary, finished.film.settle].allSatisfy { $0 == 1 }
+        expect([finished.film.gather, finished.film.axis, finished.film.overview, finished.film.summary].allSatisfy { $0 == 1 }
                && finished.film.month == 11 && finished.film.title == 0, "\(name): the whole year ends up on the card")
         expect(finished.progress == 1 && finished.controls == 1 && finished.introYear == 0,
                "\(name): ends on the finished card with its buttons")
@@ -163,14 +163,15 @@ struct YearRecapMotionTests {
             expect(covers(pose, layout), "\(name): the color fills the screen at \(time)s")
         }
         let film = YearRecapFilmLayout(screen: layout.screen)
-        expect([film.hero, film.heading, film.number, film.tokens].allSatisfy { CGRect(origin: .zero, size: layout.screen).insetBy(dx: 40, dy: 40).contains($0) }
+        let safe = CGRect(origin: .zero, size: layout.screen).insetBy(dx: 40, dy: 40)
+        expect([film.hero, film.heading, film.number, film.tokens, film.calendar].allSatisfy { safe.contains($0) }
                && film.heading.maxY <= film.number.minY + 1 && film.heading.minX == film.number.minX && abs(film.hero.midX - layout.screen.width / 2) < 0.01,
                "\(name): the title and the number fit the screen, one above the other")
         expect(film.tokens.minX == film.number.minX && film.tokens.minY > film.number.maxY,
                "\(name): the token count sits below the value on the same leading edge")
         // On the card the year sits inside 36 pt margins.
         let stage = CGRect(x: -film.heading.width / 2, y: film.heading.minY,
-                           width: film.heading.width, height: film.axis - film.heading.minY)
+                           width: film.heading.width, height: film.calendar.maxY - film.heading.minY)
         for time in stride(from: timeline.compress, through: timeline.yearEnd, by: 1.0 / 120) {
             let pose = YearRecapMotion.opening(time, layout, timeline)
             let year = YearRecapMotion.mix(stage, pose.content.insetBy(dx: 36, dy: 32), pose.film.gather)
@@ -245,8 +246,19 @@ struct YearRecapMotionTests {
         }
         expect(frames.filter { $0.axis > 0.05 }.allSatisfy { $0.overview > 0.995 }, "the axis fits before it is visible")
         expect(frames.filter { $0.summary > 0 }.allSatisfy { $0.month == 11 }, "the annual total follows the last reading")
-        expect(frames.filter { $0.settle > 0 }.allSatisfy { $0.summary == 1 && $0.gather > 0 },
-               "the card charts appear only after the annual total")
+        let months = [0, 31, 60, 91, 121, 152, 182, 213, 244, 274, 305, 335, 366]
+        for day in [0, 30, 31, 59, 60, 180, 330, 365] {
+            let lights = frames.map { $0.dayLight(day, in: months[$0.to]..<months[$0.to + 1]) }
+            expect(lights.first == 0 && lights.contains { $0 > 0 && $0 < 1 }
+                   && zip(lights, lights.dropFirst()).allSatisfy { $0 <= $1 },
+                   "each date lights gradually and never clears as months or screens change")
+        }
+        expect(frames.filter { $0.summary > 0 }.allSatisfy { $0.dayLight(365, in: 335..<366) == 1 },
+               "even the last day is fully lit before the fold and stays lit on the card")
+        let half = YearRecapFilmPose(roll: 0.5)
+        expect(half.dayLight(30, in: 31..<60) == 1 && half.dayLight(45, in: 31..<60) == 0.5
+               && half.dayLight(60, in: 31..<60) == 0,
+               "the calendar follows the counter within the current month, including leap years")
     }
 
     static func checkRest() {

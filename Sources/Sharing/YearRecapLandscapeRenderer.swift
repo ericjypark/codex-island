@@ -168,7 +168,9 @@ final class YearRecapLandscapeRenderer {
             body += lights * stripe * (0.22 + 0.64*sheen + 0.25*dusk);
             body *= (0.34 + 0.66 * lit);
             body += sunColor * beam * (0.32 + 0.32 * stripe);
-            body = mix(body, ink, smoothstep(0.67, 0.98, uv.y) * (1.0 - 0.5*intro));
+            // Let the contours fall into shadow behind the calendar.
+            float fade = smoothstep(mix(0.60, 0.67, intro), mix(0.77, 0.98, intro), uv.y);
+            body = mix(body, ink, fade * (1.0 - 0.5*intro));
             color = mix(color, body, edge);
         }
         float rim = exp(-abs(below) / normal * 1.7);

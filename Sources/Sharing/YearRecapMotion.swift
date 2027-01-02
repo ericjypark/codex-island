@@ -48,7 +48,8 @@ struct YearRecapLayout: Equatable {
 }
 
 struct YearRecapFilmLayout {
-    let hero, heading, number, tokens: CGRect
+    let hero, heading, number, tokens, calendar: CGRect
+    let readout: CGRect
     let axis: CGFloat
 
     init(screen: CGSize, showsTokenDetail: Bool = true) {
@@ -58,7 +59,11 @@ struct YearRecapFilmLayout {
         heading = CGRect(x: 0.07 * w, y: top * h, width: 0.86 * w, height: 0.044 * h)
         number = CGRect(x: 0.07 * w, y: (top + 0.05) * h, width: 0.86 * w, height: 0.16 * h)
         tokens = CGRect(x: number.minX, y: number.maxY + 0.008 * h, width: min(number.width, 0.28 * h), height: 0.036 * h)
-        axis = h * 0.893
+        readout = showsTokenDetail ? tokens : CGRect(x: number.minX, y: number.minY,
+                                                      width: min(number.width, 0.68 * h), height: number.height)
+        axis = h * 0.73
+        calendar = CGRect(x: heading.minX, y: axis + h * 0.03, width: heading.width,
+                          height: min(heading.width * 7 / 53, h * 0.18))
     }
 }
 
@@ -151,7 +156,16 @@ struct YearRecapFilmPose: Equatable {
     var caption: Int { roll < 0.5 ? from : to }
     var summary = 0.0
     var gather = 0.0
-    var settle = 0.0
+
+    /// Feather the leading edge over one week, stopping at the actual month
+    /// boundary so the last days are fully lit before the next reading.
+    func dayLight(_ index: Int, in days: Range<Int>) -> Double {
+        if index < days.lowerBound { return 1 }
+        if index >= days.upperBound { return 0 }
+        let position = Double(days.lowerBound) + Double(days.count) * roll
+        return YearRecapMotion.ease(position, Double(max(days.lowerBound, index - 3)),
+                                    Double(min(days.upperBound, index + 4)))
+    }
 
     func tokenCount(in range: ClosedRange<Int>) -> Int {
         guard roll < 1 else { return range.upperBound }
@@ -235,8 +249,7 @@ struct YearRecapTimeline {
             axis: YearRecapMotion.ease(time, YearRecapMotion.sweepStart - 0.46, YearRecapMotion.sweepStart + 0.12),
             month: position, from: from, to: to,
             roll: length > 0 ? YearRecapMotion.clamp(1 - remaining / length) : 1,
-            summary: YearRecapMotion.ease(time, sweepEnd, sweepEnd + 0.75),
-            settle: YearRecapMotion.ease(time, compress + 0.28, landed + 0.62))
+            summary: YearRecapMotion.ease(time, sweepEnd, sweepEnd + 0.75))
     }
 }
 

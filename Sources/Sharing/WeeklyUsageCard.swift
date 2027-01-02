@@ -455,18 +455,26 @@ struct WeeklyFlowChart {
 struct WeeklyContributionChart: View {
     let snapshot: WeeklyUsageSnapshot
     let theme: WeeklyCardTheme
-    var sweep = 1.0
     var reveal = WeeklyCardReveal.done
-    private static let rail: CGFloat = 17
-    private static let gap: CGFloat = 1.8
-
-    static func pitch(in size: CGSize, columns: Int) -> CGFloat {
-        min((size.width + gap) / CGFloat(columns), (size.height - rail + gap) / 7)
-    }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 7) {
-            Canvas { context, size in draw(in: &context, size: size) }
+        let grid = WeeklyContributionGrid(snapshot: snapshot, theme: theme)
+        return VStack(alignment: .leading, spacing: 7) {
+            Canvas { context, size in
+                let rail = WeeklyContributionGrid.rail
+                let tiles = CGSize(width: size.width, height: size.height - rail)
+                let pitch = grid.pitch(in: tiles)
+                for month in snapshot.months {
+                    let date = snapshot.days[month.lowerBound].date
+                    let column = snapshot.contributionCell(at: month.lowerBound).column
+                    let label = Text(snapshot.dateText(date, format: "MMM").uppercased())
+                        .font(.system(size: 10, weight: .medium, design: .monospaced))
+                        .foregroundColor(theme.secondary)
+                    context.draw(label, at: CGPoint(x: CGFloat(column) * pitch, y: 0), anchor: .topLeading)
+                }
+                context.translateBy(x: 0, y: rail)
+                grid.draw(in: context, size: tiles)
+            }
                 .frame(height: 79)
                 .recapSlot(.days)
                 .opacity(reveal.figures)
@@ -487,29 +495,60 @@ struct WeeklyContributionChart: View {
         }
         .accessibilityHidden(true)
     }
+}
 
-    func draw(in context: inout GraphicsContext, size: CGSize, showsMonths: Bool = true) {
+/// The same seven rows travel from the landscape to the card. Resolve calendar
+/// positions, token ranks and both palettes once, outside the animation clock.
+struct WeeklyContributionGrid {
+    private struct Cell {
+        let column, row: Int
+        let sky: Color?
+        let card: Color
+    }
+
+    static let rail: CGFloat = 17
+    private let gap: CGFloat = 1.8
+    private let cells: [Cell]
+    private let columns: Int
+
+    init(snapshot: WeeklyUsageSnapshot, theme: WeeklyCardTheme) {
         // Unpriced days would vanish if this followed API value, so it always shows tokens.
         let scale = UsageIntensityScale(values: snapshot.days.map(\.total))
-        let columns = snapshot.contributionCell(at: snapshot.days.count - 1).column + 1
-        let pitch = Self.pitch(in: size, columns: columns)
-        for (index, day) in snapshot.days.enumerated() {
+        let empty = theme.foreground.opacity(0.07)
+        cells = snapshot.days.enumerated().map { index, day in
             let cell = snapshot.contributionCell(at: index)
-            let origin = CGPoint(x: CGFloat(cell.column) * pitch, y: Self.rail + CGFloat(cell.row) * pitch)
-            let tile = Path(roundedRect: CGRect(origin: origin, size: CGSize(width: pitch - Self.gap, height: pitch - Self.gap)),
-                            cornerRadius: 1.5)
-            let empty = theme.foreground.opacity(0.07)
-            let fill = day.leadingProvider.map { theme.shade(for: $0, strength: max(0.24, scale.opacity(for: day.total))) }
-                ?? empty
-            let lit = min(max((sweep * Double(columns + 3) - Double(cell.column)) / 3, 0), 1)
-            if lit < 1 { context.fill(tile, with: .color(empty.opacity(1 - lit))) }
-            context.fill(tile, with: .color(fill.opacity(lit)))
-            if showsMonths && snapshot.calendar.component(.day, from: day.date) == 1 {
-                let label = Text(snapshot.dateText(day.date, format: "MMM").uppercased())
-                    .font(.system(size: 10, weight: .medium, design: .monospaced))
-                    .foregroundColor(theme.secondary)
-                context.draw(label, at: CGPoint(x: origin.x, y: 0), anchor: .topLeading)
+            guard let provider = day.leadingProvider else {
+                return Cell(column: cell.column, row: cell.row, sky: nil, card: empty)
             }
+            let strength = scale.opacity(for: day.total)
+            let rgb = YearRecapTint.light(provider)
+            let color = Color(red: Double(rgb.x), green: Double(rgb.y), blue: Double(rgb.z))
+            return Cell(column: cell.column, row: cell.row, sky: color.opacity(0.23 + 0.64 * strength),
+                        card: theme.shade(for: provider, strength: max(0.24, strength)))
+        }
+        columns = (cells.last?.column ?? 0) + 1
+    }
+
+    func pitch(in size: CGSize) -> CGFloat {
+        min((size.width + gap) / CGFloat(columns), (size.height + gap) / 7)
+    }
+
+    func draw(in context: GraphicsContext, size: CGSize, landscape: Double = 0, light: (Int) -> Double = { _ in 1 }) {
+        let pitch = pitch(in: size)
+        let tileSize = CGSize(width: pitch - gap, height: pitch - gap)
+        let quiet = Color.white.opacity(0.065)
+        var sky = context, card = context
+        sky.opacity *= landscape
+        card.opacity *= 1 - landscape
+        for (index, cell) in cells.enumerated() {
+            let origin = CGPoint(x: CGFloat(cell.column) * pitch, y: CGFloat(cell.row) * pitch)
+            let tile = Path(roundedRect: CGRect(origin: origin, size: tileSize), cornerRadius: 1.5)
+            if landscape > 0 {
+                let lit = cell.sky == nil ? 0 : light(index)
+                if lit < 1 { sky.fill(tile, with: .color(quiet.opacity(1 - lit))) }
+                if let color = cell.sky, lit > 0 { sky.fill(tile, with: .color(color.opacity(lit))) }
+            }
+            if landscape < 1 { card.fill(tile, with: .color(cell.card)) }
         }
     }
 }

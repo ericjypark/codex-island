@@ -62,14 +62,21 @@ struct YearRecapLandscapeTests {
             let point = plot.point(Double(peak), on: ridge)
             expect(point.x > 0 && point.x < screen.width && point.y >= labels.number.maxY, "the cover never pans past the peak")
         }
-        let plot = YearRecapLandscape(screen: screen, peak: peak, overview: 1, tokenDetail: (labels.tokens, ridge))
-        let tokenEdge = (labels.tokens.maxX - plot.left) / plot.step
-        expect(plot.point(tokenEdge, on: ridge).y >= labels.tokens.maxY + screen.height * 0.14,
-               "the glow stays clear of the token count even if the year peaks in January")
+        for layout in [labels, YearRecapFilmLayout(screen: screen, showsTokenDetail: false)] {
+            let plot = YearRecapLandscape(screen: screen, peak: peak, overview: 1, readout: (layout.readout, ridge))
+            let tokenEdge = (layout.readout.maxX - plot.left) / plot.step
+            expect(plot.point(tokenEdge, on: ridge).y >= layout.readout.maxY + screen.height * 0.14,
+                   "the glow clears both the token count and a token-only headline, even at a January peak")
+        }
+        let plot = YearRecapLandscape(screen: screen, peak: peak, overview: 1, readout: (labels.readout, ridge))
+        expect(plot.ground < labels.axis - screen.height * 0.08 && labels.axis < labels.calendar.minY
+               && labels.calendar.maxY <= screen.height * 0.95,
+               "the month labels and seven rows fit below the lowest point on the curve")
         for i in 0..<12 {
             let point = plot.point(Double(i), on: ridge)
             expect(point.y > labels.number.maxY && point.y < labels.axis, "values stay between the type and month labels")
-            expect(point.x >= plot.step / 2 && point.x <= screen.width - plot.step / 2, "each month fits on screen")
+            let center = labels.calendar.minX + labels.calendar.width * (Double(i) + 0.5) / 12
+            expect(abs(point.x - center) < 0.001, "each monthly reading is centered over its part of the calendar")
         }
         let scale: CGFloat = screen.height < 800 ? 0.8 : 1
         let slot = CGRect(x: 540, y: 330, width: 468 * scale, height: 133 * scale)

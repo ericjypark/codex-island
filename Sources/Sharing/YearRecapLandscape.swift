@@ -6,7 +6,7 @@ import Foundation
 struct YearRecapTint: Equatable {
     let sky, land, sun: SIMD3<Float>
 
-    private static func light(_ provider: IslandProvider) -> SIMD3<Float> {
+    static func light(_ provider: IslandProvider) -> SIMD3<Float> {
         switch provider {
         case .claude: return [1.00, 0.57, 0.37]
         case .grok: return [0.74, 0.95, 0.52]
@@ -111,23 +111,23 @@ struct YearRecapLandscape {
     let overview: Double
 
     init(screen: CGSize, peak: Int, overview: Double, landing: CGRect = .zero, gather: Double = 0,
-         tokenDetail: (frame: CGRect, ridge: YearRecapRidge)? = nil) {
+         readout: (frame: CGRect, ridge: YearRecapRidge)? = nil) {
         self.overview = overview
-        let wide = screen.width * 0.86 / 11
+        let wide = screen.width * 0.86 / 12
         let center = screen.width * 0.5
-        let focus = YearRecapMotion.mix(center, screen.width * 0.07 + CGFloat(peak) * wide, overview)
+        let focus = YearRecapMotion.mix(center, screen.width * 0.07 + (CGFloat(peak) + 0.5) * wide, overview)
         let pitch = wide * pow(4.4, 1 - overview)
         // January marks the end of the first month. The card starts one step earlier, at zero.
         let monthWidth = landing.width / 12
         step = YearRecapMotion.mix(pitch, monthWidth, gather)
         left = YearRecapMotion.mix(focus - pitch * CGFloat(peak), landing.minX + monthWidth, gather)
-        let baseline = screen.height * 0.74
-        var rise = screen.height * 0.38
-        if let tokenDetail {
+        let baseline = screen.height * 0.635
+        var rise = screen.height * 0.30
+        if let readout {
             // The cumulative curve never descends. Its height at the right edge
             // of the label bounds the glow below the entire token count.
-            let fraction = tokenDetail.ridge.height(at: tokenDetail.frame.width / max(1, wide))
-            let clearance = baseline - tokenDetail.frame.maxY - screen.height * 0.15
+            let fraction = readout.ridge.height(at: readout.frame.width / max(1, wide) - 0.5)
+            let clearance = baseline - readout.frame.maxY - screen.height * 0.15
             if fraction > 0 { rise = min(rise, max(0, clearance) / fraction) }
         }
         ground = YearRecapMotion.mix(YearRecapMotion.mix(screen.height * 0.99, baseline, overview), landing.maxY, gather)

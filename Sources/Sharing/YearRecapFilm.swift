@@ -20,6 +20,7 @@ struct YearRecapYear {
     struct Month {
         let name, tick: String
         let column: Int
+        let days: Range<Int>
         let tokenHeadline: [Text]
         let tokenRange: ClosedRange<Int>
         let active: Bool
@@ -31,7 +32,7 @@ struct YearRecapYear {
     let counter: YearRecapCounter?
     let tokenLabel: Text
     let flow: WeeklyFlowChart
-    let columns: Int
+    let grid: WeeklyContributionGrid
     let timeline: YearRecapTimeline
     let ridge: YearRecapRidge
     let fallback: Gradient
@@ -47,10 +48,10 @@ struct YearRecapYear {
         counter = card.metric == .apiValue ? YearRecapCounter(card: card, totals: totals, timeline: timeline) : nil
         tokenLabel = Text(snapshot.tokenLabel).font(WeeklyUsageCard.detailFont())
         flow = WeeklyFlowChart(snapshot: snapshot, theme: card.theme, metric: card.metric)
-        columns = snapshot.contributionCell(at: snapshot.days.count - 1).column + 1
+        grid = WeeklyContributionGrid(snapshot: snapshot, theme: card.theme)
         months = zip(totals, snapshot.months).map { month, range in
             Month(name: snapshot.dateText(month.start, format: "MMMM"), tick: snapshot.dateText(month.start, format: "MMM"),
-                  column: snapshot.contributionCell(at: range.lowerBound).column,
+                  column: snapshot.contributionCell(at: range.lowerBound).column, days: range,
                   tokenHeadline: card.metric == .tokens ? card.tokenHeadline(month.toDate.tokens, theme: .midnight) : [],
                   tokenRange: month.tokenRange,
                   active: month.usage.activeDays > 0, daysToDate: month.toDate.activeDays)
@@ -114,7 +115,7 @@ struct YearRecapFilm: View {
             let landing = WeeklyFlowPlot.bounds(in: slots[.flow] ?? .zero, scale: cardScale)
             let plot = YearRecapLandscape(screen: size, peak: year.timeline.cover, overview: film.overview,
                                           landing: landing, gather: film.gather,
-                                          tokenDetail: year.counter == nil ? nil : (layout.tokens, year.ridge))
+                                          readout: (layout.readout, year.ridge))
             let shape = YearRecapSurface(frame: pose.card, radius: pose.radius)
             ZStack {
                 shape.fill(Color(red: 0.018, green: 0.026, blue: 0.073)).opacity(landscapeOpacity)
@@ -204,10 +205,12 @@ struct YearRecapFilm: View {
             year.flow.draw(in: chart, plot: flow, scale: cardScale)
         }
 
-        let unit = min(layout.heading.width / (11 * 110), layout.axis / 760)
+        let unit = min(layout.heading.width / (12 * 100), layout.axis / 660)
         let dots = film.axis * (1 - YearRecapMotion.ease(film.gather, 0.12, 0.55))
-        let grid = CGSize(width: days.width / cardScale, height: days.height / cardScale)
-        let pitch = WeeklyContributionChart.pitch(in: grid, columns: year.columns) * cardScale
+        let rail = WeeklyContributionGrid.rail * cardScale
+        let landing = CGRect(x: days.minX, y: days.minY + rail, width: days.width, height: days.height - rail)
+        let grid = CGSize(width: landing.width / cardScale, height: landing.height / cardScale)
+        let pitch = year.grid.pitch(in: grid) * cardScale
         let y = YearRecapMotion.mix(layout.axis, days.minY, film.gather)
         let fontSize = YearRecapMotion.mix(18 * unit, 10 * cardScale, film.gather)
         let anchor = UnitPoint(x: 0.5 * (1 - film.gather), y: 0.5 * (1 - film.gather))
@@ -223,7 +226,7 @@ struct YearRecapFilm: View {
             let stop = Double(index)
             let focus = month.active ? 1 - YearRecapMotion.ease(abs(film.month - stop), 0, 0.8) : 0
             let passed = max(film.summary, YearRecapMotion.ease(film.month - stop, -0.5, 0))
-            let x = YearRecapMotion.mix(layout.heading.minX + stop * layout.heading.width / 11,
+            let x = YearRecapMotion.mix(layout.calendar.minX + (stop + 0.5) * layout.calendar.width / 12,
                                         days.minX + CGFloat(month.column) * pitch, film.gather)
             let label = Text(month.tick.uppercased()).font(.system(size: fontSize, weight: .medium, design: .monospaced))
                 .tracking(1.4 * unit * (1 - film.gather))
@@ -245,14 +248,14 @@ struct YearRecapFilm: View {
             }
         }
 
-        guard film.settle > 0.08, grid.width > 0 else { return }
+        guard grid.width > 0, grid.height > 0 else { return }
+        let frame = YearRecapMotion.mix(layout.calendar, landing, film.gather)
         var cells = context
-        cells.opacity = YearRecapMotion.ease(film.settle, 0.08, 0.45)
-        let scale = YearRecapMotion.mix(layout.heading.width, days.width, film.gather) / grid.width
-        cells.translateBy(x: YearRecapMotion.mix(layout.heading.minX, days.minX, film.gather), y: y)
-        cells.scaleBy(x: scale, y: scale)
-        WeeklyContributionChart(snapshot: card.snapshot, theme: card.theme, sweep: film.settle)
-            .draw(in: &cells, size: grid, showsMonths: false)
+        cells.opacity = film.axis
+        cells.translateBy(x: frame.minX, y: frame.minY)
+        cells.scaleBy(x: frame.width / grid.width, y: frame.height / grid.height)
+        let month = year.months[film.to]
+        year.grid.draw(in: cells, size: grid, landscape: landscapeOpacity) { film.dayLight($0, in: month.days) }
     }
 
     private func drawMonth(in context: GraphicsContext, _ layout: YearRecapFilmLayout, _ number: CGRect) {
