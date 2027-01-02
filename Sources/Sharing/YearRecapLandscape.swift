@@ -106,7 +106,8 @@ struct YearRecapLandscape {
     let left, step, ground, height: CGFloat
     let overview: Double
 
-    init(screen: CGSize, peak: Int, overview: Double, landing: CGRect = .zero, gather: Double = 0) {
+    init(screen: CGSize, peak: Int, overview: Double, landing: CGRect = .zero, gather: Double = 0,
+         tokenDetail: (frame: CGRect, ridge: YearRecapRidge)? = nil) {
         self.overview = overview
         let wide = screen.width * 0.86 / 11
         let center = screen.width * 0.5
@@ -114,8 +115,17 @@ struct YearRecapLandscape {
         let pitch = wide * pow(4.4, 1 - overview)
         step = YearRecapMotion.mix(pitch, landing.width / 11, gather)
         left = YearRecapMotion.mix(focus - pitch * CGFloat(peak), landing.minX, gather)
-        ground = YearRecapMotion.mix(screen.height * YearRecapMotion.mix(0.99, 0.74, overview), landing.maxY, gather)
-        height = YearRecapMotion.mix(screen.height * YearRecapMotion.mix(0.48, 0.38, overview), landing.height, gather)
+        let baseline = screen.height * 0.74
+        var rise = screen.height * 0.38
+        if let tokenDetail {
+            // The cumulative curve never descends. Its height at the right edge
+            // of the label bounds the glow below the entire token count.
+            let fraction = tokenDetail.ridge.height(at: tokenDetail.frame.width / max(1, wide))
+            let clearance = baseline - tokenDetail.frame.maxY - screen.height * 0.15
+            if fraction > 0 { rise = min(rise, max(0, clearance) / fraction) }
+        }
+        ground = YearRecapMotion.mix(YearRecapMotion.mix(screen.height * 0.99, baseline, overview), landing.maxY, gather)
+        height = YearRecapMotion.mix(YearRecapMotion.mix(screen.height * 0.48, rise, overview), landing.height, gather)
     }
 
     func x(_ month: Double) -> CGFloat { left + step * month }

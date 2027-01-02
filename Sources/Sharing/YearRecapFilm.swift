@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// The parts of the card that play across the whole screen before they settle on it.
-enum YearRecapSlot { case title, headline, flow, days }
+enum YearRecapSlot { case title, headline, tokens, flow, days }
 
 struct YearRecapSlots: PreferenceKey {
     static var defaultValue: [YearRecapSlot: Anchor<CGRect>] { [:] }
@@ -19,7 +19,8 @@ extension View {
 struct YearRecapYear {
     struct Month {
         let name, tick: String
-        let tokens: [Text]
+        let tokenHeadline: [Text]
+        let tokenRange: ClosedRange<Int>
         let active: Bool
         let daysToDate: Int
     }
@@ -27,6 +28,7 @@ struct YearRecapYear {
     let label: String
     let months: [Month]
     let counter: YearRecapCounter?
+    let tokenLabel: Text
     let timeline: YearRecapTimeline
     let ridge: YearRecapRidge
     let fallback: Gradient
@@ -40,9 +42,11 @@ struct YearRecapYear {
         self.timeline = timeline
         label = snapshot.dateText(snapshot.interval.start, format: "yyyy")
         counter = card.metric == .apiValue ? YearRecapCounter(card: card, totals: totals, timeline: timeline) : nil
+        tokenLabel = Text(snapshot.tokenLabel).font(WeeklyUsageCard.detailFont())
         months = totals.map { month in
             Month(name: snapshot.dateText(month.start, format: "MMMM"), tick: snapshot.dateText(month.start, format: "MMM"),
-                  tokens: card.metric == .tokens ? card.tokenHeadline(month.toDate.tokens, theme: .midnight) : [],
+                  tokenHeadline: card.metric == .tokens ? card.tokenHeadline(month.toDate.tokens, theme: .midnight) : [],
+                  tokenRange: month.tokenRange,
                   active: month.usage.activeDays > 0, daysToDate: month.toDate.activeDays)
         }
         ridge = YearRecapRidge(monthly: amounts.map { $0 ?? 0 }, cumulative: totals.map { $0.toDate.amount(for: card.metric) })
@@ -100,9 +104,10 @@ struct YearRecapFilm: View {
     var body: some View {
         GeometryReader { geometry in
             let size = geometry.size
-            let layout = YearRecapFilmLayout(screen: size)
+            let layout = YearRecapFilmLayout(screen: size, showsTokenDetail: year.counter != nil)
             let plot = YearRecapLandscape(screen: size, peak: year.timeline.cover, overview: film.overview,
-                                          landing: slots[.flow] ?? .zero, gather: film.gather)
+                                          landing: slots[.flow] ?? .zero, gather: film.gather,
+                                          tokenDetail: year.counter == nil ? nil : (layout.tokens, year.ridge))
             let shape = YearRecapSurface(frame: pose.card, radius: pose.radius)
             ZStack {
                 shape.fill(Color(red: 0.018, green: 0.026, blue: 0.073)).opacity(landscapeOpacity)
@@ -120,6 +125,7 @@ struct YearRecapFilm: View {
                     if film.gather < 1 {
                         drawAxis(in: context, layout, plot)
                         drawMonth(in: context, layout, number)
+                        if year.counter != nil, film.summary < 1 { drawTokens(in: context, layout) }
                     }
                     drawSummary(in: context, layout, number)
                 }
@@ -222,8 +228,29 @@ struct YearRecapFilm: View {
         if let counter = year.counter {
             counter.draw(in: layer, frame: number, film: film)
         } else {
-            paint(month.tokens.map { $0.foregroundColor(.white) }, in: layer, frame: number)
+            paint(month.tokenHeadline.map { $0.foregroundColor(.white) }, in: layer, frame: number)
         }
+    }
+
+    private func drawTokens(in context: GraphicsContext, _ layout: YearRecapFilmLayout) {
+        // Follow the money's clock, including the first climb from zero and months with unpriced usage.
+        let count = film.tokenCount(in: year.months[film.to].tokenRange)
+        let parts = WeeklyUsageSnapshot.compactTokens(count)
+        let color = WeeklyCardTheme.midnight.foreground
+        let ink = color.opacity(0.9 + 0.1 * film.summary)
+        var digits = Text(parts.value)
+        if film.summary == 0 { digits = digits.monospacedDigit() }
+        // Hold a decimal place as the digits turn, then close it up for the card's compact label.
+        if !parts.unit.isEmpty && !parts.value.contains(".") {
+            let space = 1 - film.summary
+            digits = digits + Text(".0").font(WeeklyUsageCard.detailFont(scale: space).monospacedDigit())
+                .foregroundColor(ink.opacity(space))
+        }
+        let value = (digits + Text(parts.unit)).foregroundColor(ink)
+        let unit = Text(count == 1 ? " token" : " tokens").foregroundColor(color.opacity(0.60 + 0.40 * film.summary))
+        var layer = context
+        layer.opacity = film.axis
+        paint([(value + unit).font(WeeklyUsageCard.detailFont())], in: layer, frame: layout.tokens)
     }
 
     private func drawSummary(in context: GraphicsContext, _ layout: YearRecapFilmLayout, _ number: CGRect) {
@@ -236,6 +263,9 @@ struct YearRecapFilm: View {
             layer.opacity = opacity
             let total = card.headline(palette: theme).map { $0.foregroundColor(theme.foreground) }
             paint(total, in: layer, frame: number, slot: headline)
+            if year.counter != nil, film.summary == 1, let slot = slots[.tokens] {
+                paint([year.tokenLabel.foregroundColor(theme.foreground)], in: layer, frame: layout.tokens, slot: slot)
+            }
             let reveal = YearRecapMotion.ease(film.summary, 0.36, 1)
             layer.opacity *= reveal
             paint([card.title.foregroundColor(theme.foreground)], in: layer, frame: layout.heading, slot: title)

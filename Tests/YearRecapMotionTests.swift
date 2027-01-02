@@ -163,9 +163,11 @@ struct YearRecapMotionTests {
             expect(covers(pose, layout), "\(name): the color fills the screen at \(time)s")
         }
         let film = YearRecapFilmLayout(screen: layout.screen)
-        expect([film.hero, film.heading, film.number].allSatisfy { CGRect(origin: .zero, size: layout.screen).insetBy(dx: 40, dy: 40).contains($0) }
+        expect([film.hero, film.heading, film.number, film.tokens].allSatisfy { CGRect(origin: .zero, size: layout.screen).insetBy(dx: 40, dy: 40).contains($0) }
                && film.heading.maxY <= film.number.minY + 1 && film.heading.minX == film.number.minX && abs(film.hero.midX - layout.screen.width / 2) < 0.01,
                "\(name): the title and the number fit the screen, one above the other")
+        expect(film.tokens.minX == film.number.minX && film.tokens.minY > film.number.maxY,
+               "\(name): the token count sits below the value on the same leading edge")
         // On the card the year sits inside 36 pt margins.
         let stage = CGRect(x: -film.heading.width / 2, y: film.heading.minY,
                            width: film.heading.width, height: film.axis - film.heading.minY)
@@ -186,6 +188,13 @@ struct YearRecapMotionTests {
         expect(sparse.cover == 1 && sparse.readings.map(\.month) == [1, 3, 5], "skip empty months but keep an active month without priced tokens")
         expect(sparse.openDuration < timeline.openDuration, "a sparse year takes less time")
         expect(sparse.film(at: sparse.yearEnd).month == 5, "the last reading survives the transition to the year")
+        let ranges = [0...0, 0...140, 140...140, 140...152, 152...152, 152...900]
+        let sweep = stride(from: YearRecapMotion.sweepStart, to: sparse.arrival, by: 1.0 / 120).map { sparse.film(at: $0) }
+        let counts = (sweep + [sparse.film(at: sparse.yearEnd)]).map { $0.tokenCount(in: ranges[$0.to]) }
+        expect(counts.first == 0 && counts.last == 900 && zip(counts, counts.dropFirst()).allSatisfy { $0 <= $1 },
+               "running tokens climb from zero to the annual total without resetting across gaps")
+        expect(sweep.contains { $0.to == 3 && $0.tokenCount(in: ranges[$0.to]) == 146 },
+               "tokens advance even while the API value holds through an unpriced month")
         let tie = YearRecapTimeline(amounts: [0, 7, 7])
         expect(tie.cover == 1, "the cover uses the first of two equal peaks")
         let single = YearRecapTimeline(amounts: [nil, 12, nil])

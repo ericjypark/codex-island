@@ -334,6 +334,8 @@ struct WeeklyUsageSnapshot {
         let start: Date
         let usage, toDate: UsageTotal
         let tokensByProvider: [IslandProvider: Int]
+
+        var tokenRange: ClosedRange<Int> { (toDate.tokens - usage.tokens)...toDate.tokens }
     }
 
     var monthlyTotals: [Month] {
@@ -432,11 +434,7 @@ struct WeeklyUsageSnapshot {
                 if raw < 1 { continue }
                 value = (raw * 10).rounded(.down) / 10
             }
-            let formatter = NumberFormatter()
-            formatter.locale = Locale(identifier: "en_US")
-            formatter.numberStyle = .decimal
-            formatter.maximumFractionDigits = 1
-            return (formatter.string(from: NSNumber(value: value)) ?? "0", unit)
+            return (value.formatted(.number.locale(Locale(identifier: "en_US")).precision(.fractionLength(0...1))), unit)
         }
         return (String(count), "")
     }

@@ -62,7 +62,10 @@ struct YearRecapLandscapeTests {
             let point = plot.point(Double(peak), on: ridge)
             expect(point.x > 0 && point.x < screen.width && point.y >= labels.number.maxY, "the cover never pans past the peak")
         }
-        let plot = YearRecapLandscape(screen: screen, peak: peak, overview: 1)
+        let plot = YearRecapLandscape(screen: screen, peak: peak, overview: 1, tokenDetail: (labels.tokens, ridge))
+        let tokenEdge = (labels.tokens.maxX - plot.left) / plot.step
+        expect(plot.point(tokenEdge, on: ridge).y >= labels.tokens.maxY + screen.height * 0.14,
+               "the glow stays clear of the token count even if the year peaks in January")
         for i in 0..<12 {
             let point = plot.point(Double(i), on: ridge)
             expect(point.y > labels.number.maxY && point.y < labels.axis, "values stay between the type and month labels")

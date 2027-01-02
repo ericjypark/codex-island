@@ -48,14 +48,16 @@ struct YearRecapLayout: Equatable {
 }
 
 struct YearRecapFilmLayout {
-    let hero, heading, number: CGRect
+    let hero, heading, number, tokens: CGRect
     let axis: CGFloat
 
-    init(screen: CGSize) {
+    init(screen: CGSize, showsTokenDetail: Bool = true) {
         let w = screen.width, h = screen.height
+        let top = showsTokenDetail ? 0.09 : 0.11
         hero = CGRect(x: 0.08 * w, y: 0.105 * h, width: 0.84 * w, height: 0.465 * h)
-        heading = CGRect(x: 0.07 * w, y: 0.11 * h, width: 0.86 * w, height: 0.044 * h)
-        number = CGRect(x: 0.07 * w, y: 0.16 * h, width: 0.86 * w, height: 0.16 * h)
+        heading = CGRect(x: 0.07 * w, y: top * h, width: 0.86 * w, height: 0.044 * h)
+        number = CGRect(x: 0.07 * w, y: (top + 0.05) * h, width: 0.86 * w, height: 0.16 * h)
+        tokens = CGRect(x: number.minX, y: number.maxY + 0.008 * h, width: min(number.width, 0.28 * h), height: 0.036 * h)
         axis = h * 0.893
     }
 }
@@ -150,6 +152,11 @@ struct YearRecapFilmPose: Equatable {
     var summary = 0.0
     var gather = 0.0
     var settle = 0.0
+
+    func tokenCount(in range: ClosedRange<Int>) -> Int {
+        guard roll < 1 else { return range.upperBound }
+        return range.lowerBound + Int(Double(range.upperBound - range.lowerBound) * roll)
+    }
 }
 
 struct YearRecapTimeline {

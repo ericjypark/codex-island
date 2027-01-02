@@ -50,6 +50,9 @@ struct WeeklyUsageCard: View {
                 Text(tokens.unit).font(font).tracking(-2).foregroundColor(theme.secondary)]
     }
     static let headlineSpacing: CGFloat = 4
+    static func detailFont(scale: CGFloat = 1) -> Font {
+        .system(size: max(0.1, 13 * scale), weight: .medium)
+    }
 
     var title: Text {
         Text(metric == .apiValue && quote.currency == .usd ? snapshot.valueHeadline : snapshot.tokenHeadline)
@@ -160,15 +163,19 @@ struct WeeklyUsageCard: View {
                 .opacity(reveal.figures)
             }
 
+            let carriesTokens = metric == .apiValue && !reveal.whole
             HStack(spacing: 0) {
                 Text(metric == .apiValue ? snapshot.tokenLabel : snapshot.totalTokens == 1 ? "token" : "tokens")
                     .foregroundStyle(theme.foreground)
+                    .recapSlot(.tokens)
+                    .opacity(carriesTokens ? 0 : 1)
                 Text("  ·  \(snapshot.activityLabel)")
                     .foregroundStyle(theme.secondary)
+                    .materialized(carriesTokens ? reveal.detail : 1, anchor: .leading)
                 Spacer()
             }
-            .font(.system(size: 13, weight: .medium))
-            .materialized(reveal.detail)
+            .font(Self.detailFont())
+            .materialized(carriesTokens ? 1 : reveal.detail)
             .padding(.top, spacing.detail)
         }
     }

@@ -456,6 +456,8 @@ struct WeeklyUsageSnapshotTests {
             && january.unpricedTokens == 10, "shared days count once, with money and tokens kept separate")
         expect(mixed[1].usage.unpricedTokens == 12 && mixed[1].usage.activeDays == 1 && mixed[2].usage.unpricedTokens == 0
             && mixed[2].usage.activeDays == 0, "a month with unpriced usage is distinct from an empty month")
+        expect(mixed.prefix(3).map(\.tokenRange) == [0...140, 140...152, 152...152],
+               "running tokens include unpriced usage and hold steady through empty months")
         expect(mixed[0].tokensByProvider == [.claude: 40, .codex: 100] && mixed[1].tokensByProvider == [.claude: 12]
             && mixed[2].tokensByProvider.isEmpty, "monthly colors include unpriced tokens and only that month's providers")
         let march = mixed[2].toDate
