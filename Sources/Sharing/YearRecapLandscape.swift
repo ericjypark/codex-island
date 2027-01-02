@@ -6,6 +6,11 @@ import Foundation
 struct YearRecapTint: Equatable {
     let sky, land, sun: SIMD3<Float>
 
+    // The drop's surface becomes the light on the title ridge.
+    static let cobalt = Self(sky: [0.32, 0.48, 1], land: [0.28, 0.39, 0.97], sun: [0.54, 0.72, 1])
+    static let midnight = Self(sky: [0.50, 0.61, 0.73], land: [0.36, 0.46, 0.59], sun: [0.75, 0.85, 0.96])
+    static let paper = Self(sky: [0.88, 0.85, 0.78], land: [0.66, 0.68, 0.72], sun: [1, 0.97, 0.88])
+
     static func light(_ provider: IslandProvider) -> SIMD3<Float> {
         switch provider {
         case .claude: return [1.00, 0.57, 0.37]

@@ -17,6 +17,7 @@ final class YearRecapLandscapeRenderer {
         var edge: SIMD2<Float>
         /// Position, how far the view has pulled back, how much of the year is lit.
         var light: SIMD4<Float>
+        var title: YearRecapTint
 
         var pixels: SIMD2<Int> { SIMD2(Int(screen.x * screen.z), Int(screen.y * screen.z)) }
     }
@@ -85,9 +86,9 @@ final class YearRecapLandscapeRenderer {
     #include <metal_stdlib>
     using namespace metal;
 
-    struct Scene { float4 screen, plot, surface; float2 edge; float4 light; };
-    struct Corner { float4 position [[position]]; };
     struct Tint { float3 sky, land, sun; };
+    struct Scene { float4 screen, plot, surface; float2 edge; float4 light; Tint title; };
+    struct Corner { float4 position [[position]]; };
 
     vertex Corner corner(uint index [[vertex_id]]) {
         Corner out;
@@ -145,6 +146,11 @@ final class YearRecapLandscapeRenderer {
         float3 sunColor = shade(months, (u.light.x - u.plot.x) / u.plot.y).sun;
         float3 light = local.land * 0.50 + (left.land + right.land) * 0.25;
         float3 halo = local.sky * 0.50 + (left.sky + right.sky) * 0.25;
+        // Trade the title light for the provider palette while the sun dips during the pullback.
+        float reveal = smoothstep(0.12, 0.88, u.light.z);
+        sunColor = mix(u.title.sun, sunColor, reveal);
+        light = mix(u.title.land, light, reveal);
+        halo = mix(u.title.sky, halo, reveal);
         float3 shadow = light * light * light * light;
         float3 ink = float3(0.018,0.023,0.050);
         float3 night = ink + float3(0.026,0.034,0.073) * uv.y;

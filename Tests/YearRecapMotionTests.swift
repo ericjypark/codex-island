@@ -40,23 +40,33 @@ struct YearRecapMotionTests {
         expect(opening[0].liquid == island && opening[0].mass == 0, "\(name): starts exactly as the island")
         expect(island.halfWidth(at: layout.rest.height) > 0 && island.halfWidth(at: layout.rest.height + 0.5) == 0
                && abs(island.halfWidth(at: 0) - layout.rest.width / 2) < 0.1, "\(name): the black covers the island to the pixel")
-        expect(YearRecapMotion.opening(0.8, layout, timeline).introYear > 0.99, "\(name): the opening tile shows the year")
+        expect(opening[0].indicators == 1 && opening[0].surface == 0 && opening[0].card.maxY < layout.notch.height,
+               "\(name): only the live provider marks are visible at the start")
+        let departure = opening.prefix(while: { $0.indicators > 0 })
+        expect(departure.contains { $0.liquid.bottom > layout.rest.height + 8 && $0.indicators > 0.5 }
+               && departure.contains { $0.surface > 0.1 && $0.wings < layout.rest.width },
+               "\(name): the drop emerges directly between the retreating marks")
+        let emerged = YearRecapMotion.opening(0.30, layout, timeline)
+        expect(emerged.surface > 0.99 && emerged.card.midY > layout.notch.height && emerged.rim > 0,
+               "\(name): the centered drop is visible within 300 ms")
+        expect(zip(opening, opening.dropFirst()).allSatisfy { $1.wings <= $0.wings + 0.001 && $1.indicators <= $0.indicators },
+               "\(name): the island retracts without widening or flashing the marks")
         let film = opening.dropFirst(Int(ceil(YearRecapMotion.titleStart / frame)))
-        expect(film.allSatisfy { $0.hidesIsland && $0.mass == 0 && $0.introYear == 0 },
+        expect(film.allSatisfy { $0.hidesIsland && $0.mass == 0 && $0.indicators == 0 },
                "\(name): no island or date bar during the film, fold or finished card")
         expect(finished.hidesIsland && finished.mass == 0, "\(name): the recap keeps the island hidden until dismissal")
         expect(finished.card == layout.card && finished.content == layout.card && finished.radius == 20
                && finished.cover == 0 && finished.logo == 0, "\(name): the card settles in its place")
         expect([finished.film.gather, finished.film.axis, finished.film.overview, finished.film.summary].allSatisfy { $0 == 1 }
                && finished.film.month == 11 && finished.film.title == 0, "\(name): the whole year ends up on the card")
-        expect(finished.progress == 1 && finished.controls == 1 && finished.introYear == 0,
+        expect(finished.progress == 1 && finished.controls == 1,
                "\(name): ends on the finished card with its buttons")
         checkDrop(layout, name)
         checkFilm(layout, name)
         checkFlow(opening, layout, "\(name) opening")
-        expect(opening.allSatisfy { !$0.whole && $0.indicators == 0 }, "\(name): no swap or returning indicators during playback")
+        expect(opening.allSatisfy { !$0.whole }, "\(name): no swap during playback")
 
-        for start in [0.05, 0.6, 1.2, YearRecapMotion.drop + 0.1, YearRecapMotion.pinch - 0.03, YearRecapMotion.pinch + 0.1,
+        for start in [0.05, 0.10, 0.15, 0.18, 0.20, 0.25, 0.31, 0.40, YearRecapMotion.pinch - 0.03, YearRecapMotion.pinch + 0.1,
                       YearRecapMotion.flood + 0.3, YearRecapMotion.titleStart + 0.5, YearRecapMotion.sweepStart + 3,
                       timeline.compress + 0.3, timeline.yearEnd, timeline.openDuration] {
             let from = YearRecapMotion.opening(start, layout, timeline)
@@ -65,14 +75,19 @@ struct YearRecapMotionTests {
             }
             let end = YearRecapMotion.closing(YearRecapMotion.closeDuration, from: from, layout)
             expect(end.liquid.island == layout.rest && outline(end, layout.rest.height) == outline(opening[0], layout.rest.height)
-                   && end.mass == 0 && end.compact == 0, "\(name): closing at \(start)s hands back the island as it was")
+                   && end.mass == 0 && end.surface == 0, "\(name): closing at \(start)s hands back the island as it was")
             let visible = from.rim > 0 ? from.card.maxY : from.card.minY - 1
             expect(closing[0].card == from.card && closing[0].radius == from.radius && closing[0].mass == from.mass
                    && zip(outline(closing[0], visible), outline(from, visible)).allSatisfy { abs($0 - $1) < 0.5 },
                    "\(name): closing at \(start)s continues from the current shape")
             checkFlow([from] + closing, layout, "\(name) closing at \(start)s")
-            expect(closing.allSatisfy { $0.indicators == 0 || ($0.introYear == 0 && ($0.compact == 0 || abs($0.card.midX) < 0.5)) },
-                   "\(name): closing at \(start)s clears the intro tile before the marks return")
+            expect(closing[0].indicators == from.indicators
+                   && zip(closing, closing.dropFirst()).allSatisfy { $0.indicators <= $1.indicators },
+                   "\(name): closing at \(start)s brings the marks back from their current opacity")
+            if start <= YearRecapMotion.pinch {
+                expect(closing.allSatisfy { $0.card.maxY <= from.card.maxY + 0.001 && $0.surface <= from.surface },
+                       "\(name): Escape during release never sends the drop farther down")
+            }
             let handoff = closing.filter { $0.indicators > 0 && $0.mass < 1 }
             expect(!handoff.isEmpty && handoff.allSatisfy { $0.indicators == 1 && $0.wings == layout.rest.width && !$0.hidesIsland },
                    "\(name): returning marks align with the live island throughout the crossfade")
@@ -124,9 +139,8 @@ struct YearRecapMotionTests {
     static func checkFlow(_ poses: [YearRecapPose], _ layout: YearRecapLayout, _ name: String) {
         for (index, pose) in poses.enumerated() {
             expect(pose.liquid.island.height >= layout.rest.height - 0.01, "\(name): never uncovers the notch, frame \(index)")
-            expect(pose.card.maxY <= layout.notch.height || abs(pose.card.midX) < 0.5, "\(name): leaves from the middle, frame \(index)")
-            expect(pose.introYear < 0.15 || pose.wings / 2 - YearRecapLayout.wingInset - 15 >= layout.notch.width / 2,
-                   "\(name): the notch does not cut the year, frame \(index)")
+            expect(abs(pose.card.midX) < 0.5, "\(name): the drop never occupies a provider slot, frame \(index)")
+            expect(pose.wings >= layout.notch.width - 0.01, "\(name): the island covers the notch, frame \(index)")
         }
         for index in poses.indices.dropFirst() where poses[index].hidesIsland != poses[index - 1].hidesIsland {
             let fade = poses[index..<min(index + (poses[index].hidesIsland ? 12 : 24), poses.count)]

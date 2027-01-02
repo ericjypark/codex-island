@@ -214,9 +214,9 @@ struct YearRecapLandscapeTests {
         let tints = YearRecapTint.year(Array(repeating: [.claude: 1], count: 6) + Array(repeating: [.codex: 1], count: 6))
         guard let renderer = YearRecapLandscapeRenderer(ridge: ridge, tints: tints),
               let canvas = renderer.canvas(SIMD2(width, height)) else { expect(false, "the shader compiles"); return }
-        func draw(x: Float) -> [UInt8] {
+        func draw(x: Float, overview: Float = 1, title: YearRecapTint = .cobalt) -> [UInt8] {
             let scene = YearRecapLandscapeRenderer.Scene(screen: [600, 240, 1, 3], plot: [25, 50, 180, 70],
-                surface: [300, 120, 280, 120], edge: [12, 1], light: [x, 110, 1, 0])
+                surface: [300, 120, 280, 120], edge: [12, 1], light: [x, 110, overview, 0], title: title)
             renderer.draw(scene, on: canvas.texture)
             var bytes = [UInt8](repeating: 0, count: width * height * 4)
             canvas.texture.getBytes(&bytes, bytesPerRow: width * 4, from: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0)
@@ -228,6 +228,11 @@ struct YearRecapLandscapeTests {
         expect(Int(early[left + 2]) > Int(late[left + 2]) + 80 && Int(late[right + 2]) > Int(early[right + 2]) + 80,
                "the light tracks the current month")
         let warm = (width * 78 + 125) * 4, cool = (width * 78 + 475) * 4
+        let opening = draw(x: 125, overview: 0)
+        expect(Int(opening[warm]) > Int(opening[warm + 2]) + 60,
+               "a blue drop lights the title in blue even over a Claude peak")
+        expect(early == draw(x: 125, title: .paper) && early == draw(x: 125, title: .midnight),
+               "once the chart is visible only the provider palette lights the landscape")
         expect(early[warm + 2] > early[warm] && late[cool] > late[cool + 2],
                "the same light changes from Claude's warm glow to Codex's cool silver")
     }

@@ -173,13 +173,6 @@ struct YearRecapScene: View, Animatable {
                         .compositingGroup()
                         .opacity(pose.mass)
                 }
-                if pose.introYear > 0 {
-                    Text(year.label)
-                        .font(Typography.bodyNumber)
-                        .foregroundStyle(.white)
-                        .materialized(pose.introYear)
-                        .position(x: center + pose.wings / 2 - YearRecapLayout.wingInset, y: layout.notch.height / 2)
-                }
                 surface(pose, in: geometry.size)
                 controls
                     .materialized(pose.controls)
@@ -229,7 +222,7 @@ struct YearRecapScene: View, Animatable {
                     .shadow(color: card.theme.background.opacity(0.55 * pose.shadow), radius: 60)
                     .shadow(color: .black.opacity(0.35 * pose.shadow), radius: 24, y: 16)
             }
-            .materialized(pose.compact, anchor: UnitPoint(x: center.x / size.width, y: center.y / size.height))
+            .materialized(pose.surface, anchor: UnitPoint(x: center.x / size.width, y: center.y / size.height))
     }
 
     private var controls: some View {

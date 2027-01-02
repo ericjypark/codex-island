@@ -34,6 +34,7 @@ struct YearRecapYear {
     let grid: WeeklyContributionGrid
     let timeline: YearRecapTimeline
     let ridge: YearRecapRidge
+    let titleTint: YearRecapTint
     let fallback: Gradient
     let renderer: YearRecapLandscapeRenderer?
 
@@ -56,6 +57,11 @@ struct YearRecapYear {
                   active: month.usage.activeDays > 0, daysToDate: month.toDate.activeDays)
         }
         ridge = YearRecapRidge(monthly: amounts.map { $0 ?? 0 }, cumulative: totals.map { $0.toDate.amount(for: card.metric) })
+        switch card.theme {
+        case .cobalt: titleTint = .cobalt
+        case .midnight: titleTint = .midnight
+        case .paper: titleTint = .paper
+        }
         let tints = YearRecapTint.year(totals.map(\.tokensByProvider))
         renderer = YearRecapLandscapeRenderer(ridge: ridge, tints: tints)
         fallback = Gradient(colors: tints.map { tint in
@@ -124,7 +130,13 @@ struct YearRecapFilm: View {
                     if year.renderer == nil && landscapeOpacity > 0 {
                         var layer = context
                         layer.opacity = landscapeOpacity
-                        layer.stroke(ridgePath(plot, in: size), with: .linearGradient(year.fallback,
+                        let path = ridgePath(plot, in: size)
+                        let reveal = YearRecapMotion.ease(film.overview, 0.12, 0.88)
+                        let sun = year.titleTint.sun
+                        let title = Color(red: Double(sun.x), green: Double(sun.y), blue: Double(sun.z))
+                        layer.stroke(path, with: .color(title.opacity(1 - reveal)), lineWidth: 1.5)
+                        layer.opacity *= reveal
+                        layer.stroke(path, with: .linearGradient(year.fallback,
                             startPoint: CGPoint(x: plot.x(0), y: 0), endPoint: CGPoint(x: plot.x(11), y: 0)), lineWidth: 1.5)
                     }
                     if film.title > 0 { drawCover(in: context, layout, plot, size) }
@@ -150,7 +162,7 @@ struct YearRecapFilm: View {
                      plot: vector(plot.left, plot.step, plot.ground, plot.height),
                      surface: vector(size.width / 2 + pose.card.midX, pose.card.midY, pose.card.width / 2, pose.card.height / 2),
                      edge: SIMD2(Float(pose.radius), Float(landscapeOpacity)),
-                     light: vector(light.x, light.y, film.overview, film.summary))
+                     light: vector(light.x, light.y, film.overview, film.summary), title: year.titleTint)
     }
 
     private func ridgePath(_ plot: YearRecapLandscape, in size: CGSize) -> Path {
