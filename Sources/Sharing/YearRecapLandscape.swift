@@ -115,9 +115,9 @@ struct YearRecapLandscape {
         self.overview = overview
         let wide = screen.width * 0.86 / 12
         let center = screen.width * 0.5
-        let focus = YearRecapMotion.mix(center, screen.width * 0.07 + (CGFloat(peak) + 0.5) * wide, overview)
+        // A cumulative reading is at the end of the month, with its label centered below the interval.
+        let focus = YearRecapMotion.mix(center, screen.width * 0.07 + CGFloat(peak + 1) * wide, overview)
         let pitch = wide * pow(4.4, 1 - overview)
-        // January marks the end of the first month. The card starts one step earlier, at zero.
         let monthWidth = landing.width / 12
         step = YearRecapMotion.mix(pitch, monthWidth, gather)
         left = YearRecapMotion.mix(focus - pitch * CGFloat(peak), landing.minX + monthWidth, gather)
@@ -126,7 +126,7 @@ struct YearRecapLandscape {
         if let readout {
             // The cumulative curve never descends. Its height at the right edge
             // of the label bounds the glow below the entire token count.
-            let fraction = readout.ridge.height(at: readout.frame.width / max(1, wide) - 0.5)
+            let fraction = readout.ridge.height(at: readout.frame.width / max(1, wide) - 1)
             let clearance = baseline - readout.frame.maxY - screen.height * 0.15
             if fraction > 0 { rise = min(rise, max(0, clearance) / fraction) }
         }
@@ -140,6 +140,38 @@ struct YearRecapLandscape {
 
     func point(_ month: Double, on ridge: YearRecapRidge) -> CGPoint {
         CGPoint(x: x(month), y: ground - height * ridge.height(at: month, overview: overview))
+    }
+
+    /// A week can extend past the first or last active month. Taper any
+    /// overhang to zero within that month without changing the counter's pace.
+    func light(_ film: YearRecapFilmPose, on ridge: YearRecapRidge, timeline: YearRecapTimeline,
+               activeSpan: ClosedRange<Double>?) -> CGPoint {
+        if overview < 0.5 { return point(Double(timeline.cover), on: ridge) }
+        guard let activeSpan, let first = timeline.readings.first, let last = timeline.readings.last else {
+            return point(film.month, on: ridge)
+        }
+        let lead = max(0, Double(first.month) - 12 * activeSpan.lowerBound)
+        let tail = max(0, 12 * activeSpan.upperBound - Double(last.month + 1))
+        let start = max(0, Double(first.month) - film.month)
+        let end = max(0, film.month - Double(last.month - 1))
+        return point(film.month - lead * start * start + tail * end * end, on: ridge)
+    }
+}
+
+/// The guide and the glow live in screen space. Project the same point into
+/// the grid so even a week spanning two months lights as one column.
+struct YearRecapSweep {
+    private let x: CGFloat
+    private let summary: Double
+
+    init(light: CGPoint, frame: CGRect, grid: CGSize, summary: Double) {
+        x = (light.x - frame.minX) * grid.width / frame.width
+        self.summary = summary
+    }
+
+    func brightness(_ tile: CGRect) -> Double {
+        // The calendar and the curve have different insets on the folded card.
+        max(summary, YearRecapMotion.ease(x, tile.minX, tile.maxX))
     }
 }
 

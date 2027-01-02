@@ -50,6 +50,7 @@ struct YearRecapLandscapeTests {
                 check(screen, ridge, peak: amounts.firstIndex(of: high) ?? 0)
             }
         }
+        checkSweep()
         checkTints()
         checkShader()
         print("Year recap landscape tests passed (\(assertions) assertions).")
@@ -75,8 +76,8 @@ struct YearRecapLandscapeTests {
         for i in 0..<12 {
             let point = plot.point(Double(i), on: ridge)
             expect(point.y > labels.number.maxY && point.y < labels.axis, "values stay between the type and month labels")
-            let center = labels.calendar.minX + labels.calendar.width * (Double(i) + 0.5) / 12
-            expect(abs(point.x - center) < 0.001, "each monthly reading is centered over its part of the calendar")
+            let end = labels.calendar.minX + labels.calendar.width * Double(i + 1) / 12
+            expect(abs(point.x - end) < 0.001, "each monthly total lands at the end of its calendar interval")
         }
         let scale: CGFloat = screen.height < 800 ? 0.8 : 1
         let slot = CGRect(x: 540, y: 330, width: 468 * scale, height: 133 * scale)
@@ -110,6 +111,51 @@ struct YearRecapLandscapeTests {
                    && low.control(toward: split).y >= high.control(toward: split).y,
                    "provider bands stay ordered as they split from the same curve")
         }
+    }
+
+    static func checkSweep() {
+        let screen = CGSize(width: 1512, height: 982)
+        let frame = YearRecapFilmLayout(screen: screen).calendar
+        let plot = YearRecapLandscape(screen: screen, peak: 11, overview: 1)
+        let grid = CGSize(width: 468, height: 62)
+        for columns in [53, 54] {
+            let pitch = (grid.width + 1.8) / CGFloat(columns)
+            func rect(_ column: Int) -> CGRect {
+                CGRect(x: CGFloat(column) * pitch, y: 0, width: pitch - 1.8, height: pitch - 1.8)
+            }
+            for column in 0..<columns {
+                let tile = rect(column)
+                let center = frame.minX + tile.midX * frame.width / grid.width
+                let sweep = YearRecapSweep(light: CGPoint(x: center, y: 200), frame: frame, grid: grid, summary: 0)
+                expect(abs(sweep.brightness(tile) - 0.5) < 0.0001
+                       && sweep.brightness(tile) == sweep.brightness(tile.offsetBy(dx: 0, dy: pitch * 6)),
+                       "the whole week is half lit directly under the guide")
+            }
+            let cases: [([Int], Range<Int>)] = [(Array(0..<12), 0..<columns), ([0, 11], 0..<columns), ([4], 17..<23)]
+            for (months, weeks) in cases {
+                let values: [Double?] = (0..<12).map { months.contains($0) ? 1 : nil }
+                let year = YearRecapTimeline(amounts: values)
+                let amounts = values.map { $0 ?? 0 }
+                let totals = amounts.indices.map { amounts[...$0].reduce(0, +) }
+                let ridge = YearRecapRidge(monthly: amounts, cumulative: totals)
+                let span = (Double(weeks.lowerBound) / Double(columns))...(Double(weeks.upperBound) / Double(columns))
+                let times = stride(from: YearRecapMotion.sweepStart, to: year.arrival, by: 1.0 / 60)
+                let frames = (Array(times) + [year.arrival]).map { time in
+                    let film = year.film(at: time)
+                    let light = plot.light(film, on: ridge, timeline: year, activeSpan: span)
+                    return YearRecapSweep(light: light, frame: frame, grid: grid, summary: film.summary)
+                }
+                for column in weeks {
+                    let tile = rect(column)
+                    let lights = frames.map { $0.brightness(tile) }
+                    expect(lights.first == 0 && lights.last == 1 && zip(lights, lights.dropFirst()).allSatisfy { $0 <= $1 },
+                           "the light sweeps through every column exactly once, including across gaps")
+                }
+            }
+        }
+        let folded = YearRecapSweep(light: .zero, frame: frame, grid: grid, summary: 1)
+        expect(folded.brightness(CGRect(x: 461, y: 10, width: 7, height: 7)) == 1,
+               "the fold never clears the last lit week")
     }
 
     static func checkTints() {

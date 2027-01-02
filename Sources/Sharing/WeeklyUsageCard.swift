@@ -510,6 +510,7 @@ struct WeeklyContributionGrid {
     private let gap: CGFloat = 1.8
     private let cells: [Cell]
     private let columns: Int
+    let activeSpan: ClosedRange<Double>?
 
     init(snapshot: WeeklyUsageSnapshot, theme: WeeklyCardTheme) {
         // Unpriced days would vanish if this followed API value, so it always shows tokens.
@@ -527,24 +528,30 @@ struct WeeklyContributionGrid {
                         card: theme.shade(for: provider, strength: max(0.24, strength)))
         }
         columns = (cells.last?.column ?? 0) + 1
+        if let first = cells.first(where: { $0.sky != nil }), let last = cells.last(where: { $0.sky != nil }) {
+            activeSpan = (Double(first.column) / Double(columns))...(Double(last.column + 1) / Double(columns))
+        } else {
+            activeSpan = nil
+        }
     }
 
     func pitch(in size: CGSize) -> CGFloat {
         min((size.width + gap) / CGFloat(columns), (size.height + gap) / 7)
     }
 
-    func draw(in context: GraphicsContext, size: CGSize, landscape: Double = 0, light: (Int) -> Double = { _ in 1 }) {
+    func draw(in context: GraphicsContext, size: CGSize, landscape: Double = 0, light: (CGRect) -> Double = { _ in 1 }) {
         let pitch = pitch(in: size)
         let tileSize = CGSize(width: pitch - gap, height: pitch - gap)
         let quiet = Color.white.opacity(0.065)
         var sky = context, card = context
         sky.opacity *= landscape
         card.opacity *= 1 - landscape
-        for (index, cell) in cells.enumerated() {
+        for cell in cells {
             let origin = CGPoint(x: CGFloat(cell.column) * pitch, y: CGFloat(cell.row) * pitch)
-            let tile = Path(roundedRect: CGRect(origin: origin, size: tileSize), cornerRadius: 1.5)
+            let rect = CGRect(origin: origin, size: tileSize)
+            let tile = Path(roundedRect: rect, cornerRadius: 1.5)
             if landscape > 0 {
-                let lit = cell.sky == nil ? 0 : light(index)
+                let lit = cell.sky == nil ? 0 : light(rect)
                 if lit < 1 { sky.fill(tile, with: .color(quiet.opacity(1 - lit))) }
                 if let color = cell.sky, lit > 0 { sky.fill(tile, with: .color(color.opacity(lit))) }
             }

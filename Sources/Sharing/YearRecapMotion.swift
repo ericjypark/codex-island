@@ -157,16 +157,6 @@ struct YearRecapFilmPose: Equatable {
     var summary = 0.0
     var gather = 0.0
 
-    /// Feather the leading edge over one week, stopping at the actual month
-    /// boundary so the last days are fully lit before the next reading.
-    func dayLight(_ index: Int, in days: Range<Int>) -> Double {
-        if index < days.lowerBound { return 1 }
-        if index >= days.upperBound { return 0 }
-        let position = Double(days.lowerBound) + Double(days.count) * roll
-        return YearRecapMotion.ease(position, Double(max(days.lowerBound, index - 3)),
-                                    Double(min(days.upperBound, index + 4)))
-    }
-
     func tokenCount(in range: ClosedRange<Int>) -> Int {
         guard roll < 1 else { return range.upperBound }
         return range.lowerBound + Int(Double(range.upperBound - range.lowerBound) * roll)
@@ -194,11 +184,10 @@ struct YearRecapTimeline {
     init(amounts: [Double?]) {
         let active = amounts.indices.filter { amounts[$0] != nil }
         cover = active.max { (amounts[$0] ?? 0) < (amounts[$1] ?? 0) } ?? 0
-        let lead = active.count == 1 ? 1.0 : 0.38
         readings = active.enumerated().map { index, month in
-            // Keep the calendar spacing on screen, but give an empty month a quarter of the time.
+            // Start at the first month's left edge. Empty months take a quarter of the time.
             let skipped = month - active[0] - index
-            return Reading(month: month, distance: lead + Double(index) + 0.25 * Double(skipped))
+            return Reading(month: month, distance: Double(index + 1) + 0.25 * Double(skipped))
         }
     }
 

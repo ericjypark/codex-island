@@ -208,6 +208,7 @@ struct YearRecapMotionTests {
             expect(speeds.allSatisfy { $0 > 0 }, "the light never stops at a month or reverses across a gap")
             expect((speeds.first ?? 1) < 0.001 && (speeds.last ?? 1) < 0.001, "the sweep starts and stops gently")
             let active = year.readings.map(\.month)
+            expect(frames.first?.month == Double(active[0] - 1), "the light starts at the first active month's leading edge")
             expect(frames.allSatisfy { active.contains($0.from) && active.contains($0.to) }, "only recorded months get captions")
             let rolls = frames.compactMap { frame in active.firstIndex(of: frame.to).map { Double($0) + frame.roll } }
             expect(rolls.first == 0 && rolls.last ?? 0 > Double(active.count) - 0.001
@@ -222,7 +223,7 @@ struct YearRecapMotionTests {
                 expect(zip(speeds.prefix(peak), speeds.dropFirst()).allSatisfy { $0 < $1 },
                        "crossing a month never resets the acceleration")
                 let arrivals = active.compactMap { month in frames.first { $0.month >= Double(month) }?.time }
-                expect(arrivals.count >= 11 && (1.22...1.30).contains(arrivals[1] - arrivals[0])
+                expect(arrivals.count >= 11 && (1.10...1.18).contains(arrivals[1] - arrivals[0])
                        && (0.32...0.38).contains(arrivals[10] - arrivals[9]),
                        "the first two months have room to breathe, October to November takes about a third of a second")
             }
@@ -246,19 +247,6 @@ struct YearRecapMotionTests {
         }
         expect(frames.filter { $0.axis > 0.05 }.allSatisfy { $0.overview > 0.995 }, "the axis fits before it is visible")
         expect(frames.filter { $0.summary > 0 }.allSatisfy { $0.month == 11 }, "the annual total follows the last reading")
-        let months = [0, 31, 60, 91, 121, 152, 182, 213, 244, 274, 305, 335, 366]
-        for day in [0, 30, 31, 59, 60, 180, 330, 365] {
-            let lights = frames.map { $0.dayLight(day, in: months[$0.to]..<months[$0.to + 1]) }
-            expect(lights.first == 0 && lights.contains { $0 > 0 && $0 < 1 }
-                   && zip(lights, lights.dropFirst()).allSatisfy { $0 <= $1 },
-                   "each date lights gradually and never clears as months or screens change")
-        }
-        expect(frames.filter { $0.summary > 0 }.allSatisfy { $0.dayLight(365, in: 335..<366) == 1 },
-               "even the last day is fully lit before the fold and stays lit on the card")
-        let half = YearRecapFilmPose(roll: 0.5)
-        expect(half.dayLight(30, in: 31..<60) == 1 && half.dayLight(45, in: 31..<60) == 0.5
-               && half.dayLight(60, in: 31..<60) == 0,
-               "the calendar follows the counter within the current month, including leap years")
     }
 
     static func checkRest() {

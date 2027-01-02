@@ -20,7 +20,6 @@ struct YearRecapYear {
     struct Month {
         let name, tick: String
         let column: Int
-        let days: Range<Int>
         let tokenHeadline: [Text]
         let tokenRange: ClosedRange<Int>
         let active: Bool
@@ -51,7 +50,7 @@ struct YearRecapYear {
         grid = WeeklyContributionGrid(snapshot: snapshot, theme: card.theme)
         months = zip(totals, snapshot.months).map { month, range in
             Month(name: snapshot.dateText(month.start, format: "MMMM"), tick: snapshot.dateText(month.start, format: "MMM"),
-                  column: snapshot.contributionCell(at: range.lowerBound).column, days: range,
+                  column: snapshot.contributionCell(at: range.lowerBound).column,
                   tokenHeadline: card.metric == .tokens ? card.tokenHeadline(month.toDate.tokens, theme: .midnight) : [],
                   tokenRange: month.tokenRange,
                   active: month.usage.activeDays > 0, daysToDate: month.toDate.activeDays)
@@ -116,10 +115,11 @@ struct YearRecapFilm: View {
             let plot = YearRecapLandscape(screen: size, peak: year.timeline.cover, overview: film.overview,
                                           landing: landing, gather: film.gather,
                                           readout: (layout.readout, year.ridge))
+            let light = plot.light(film, on: year.ridge, timeline: year.timeline, activeSpan: year.grid.activeSpan)
             let shape = YearRecapSurface(frame: pose.card, radius: pose.radius)
             ZStack {
                 shape.fill(Color(red: 0.018, green: 0.026, blue: 0.073)).opacity(landscapeOpacity)
-                YearRecapLandscapeView(renderer: year.renderer, scene: scene(plot, in: size))
+                YearRecapLandscapeView(renderer: year.renderer, scene: scene(plot, light: light, in: size))
                 Canvas { context, size in
                     if year.renderer == nil && landscapeOpacity > 0 {
                         var layer = context
@@ -130,7 +130,7 @@ struct YearRecapFilm: View {
                     if film.title > 0 { drawCover(in: context, layout, plot, size) }
                     let number = year.counter?.annualFrame(in: context, bounds: layout.number) ?? layout.number
                     guard film.axis > 0 else { return }
-                    drawChart(in: context, layout, plot)
+                    drawChart(in: context, layout, plot, light: light)
                     if film.gather < 1 {
                         drawMonth(in: context, layout, number)
                         if year.counter != nil, film.summary < 1 { drawTokens(in: context, layout) }
@@ -143,16 +143,14 @@ struct YearRecapFilm: View {
         .accessibilityHidden(true)
     }
 
-    private func scene(_ plot: YearRecapLandscape, in size: CGSize) -> YearRecapLandscapeRenderer.Scene? {
+    private func scene(_ plot: YearRecapLandscape, light: CGPoint, in size: CGSize) -> YearRecapLandscapeRenderer.Scene? {
         guard landscapeOpacity > 0, size.width > 0, size.height > 0 else { return nil }
-        let focus = film.overview < 0.5 ? Double(year.timeline.cover) : film.month
-        let sun = plot.point(focus, on: year.ridge)
         func vector(_ values: Double...) -> SIMD4<Float> { SIMD4(values.map(Float.init)) }
         return .init(screen: vector(size.width, size.height, displayScale, film.time),
                      plot: vector(plot.left, plot.step, plot.ground, plot.height),
                      surface: vector(size.width / 2 + pose.card.midX, pose.card.midY, pose.card.width / 2, pose.card.height / 2),
                      edge: SIMD2(Float(pose.radius), Float(landscapeOpacity)),
-                     light: vector(sun.x, sun.y, film.overview, film.summary))
+                     light: vector(light.x, light.y, film.overview, film.summary))
     }
 
     private func ridgePath(_ plot: YearRecapLandscape, in size: CGSize) -> Path {
@@ -192,7 +190,7 @@ struct YearRecapFilm: View {
         cover.draw(digits, at: .zero)
     }
 
-    private func drawChart(in context: GraphicsContext, _ layout: YearRecapFilmLayout, _ plot: YearRecapLandscape) {
+    private func drawChart(in context: GraphicsContext, _ layout: YearRecapFilmLayout, _ plot: YearRecapLandscape, light: CGPoint) {
         guard let days = slots[.days], cardScale > 0 else { return }
         if film.gather > 0 {
             // Pick up the lit edge while it still matches the landscape. As the glow
@@ -215,7 +213,6 @@ struct YearRecapFilm: View {
         let fontSize = YearRecapMotion.mix(18 * unit, 10 * cardScale, film.gather)
         let anchor = UnitPoint(x: 0.5 * (1 - film.gather), y: 0.5 * (1 - film.gather))
         if film.summary < 1 {
-            let light = plot.point(film.month, on: year.ridge)
             var guide = Path()
             guide.move(to: light)
             guide.addLine(to: CGPoint(x: light.x, y: y - 27 * unit))
@@ -254,8 +251,8 @@ struct YearRecapFilm: View {
         cells.opacity = film.axis
         cells.translateBy(x: frame.minX, y: frame.minY)
         cells.scaleBy(x: frame.width / grid.width, y: frame.height / grid.height)
-        let month = year.months[film.to]
-        year.grid.draw(in: cells, size: grid, landscape: landscapeOpacity) { film.dayLight($0, in: month.days) }
+        let sweep = YearRecapSweep(light: light, frame: frame, grid: grid, summary: film.summary)
+        year.grid.draw(in: cells, size: grid, landscape: landscapeOpacity, light: sweep.brightness)
     }
 
     private func drawMonth(in context: GraphicsContext, _ layout: YearRecapFilmLayout, _ number: CGRect) {
